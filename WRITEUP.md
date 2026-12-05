@@ -30,8 +30,19 @@ higher likelihood to that teacher's style of answer on that capability. We there
    `method/best_value.py` turns beliefs into the loss-minimising JSON value (raises each
    teacher's top cell toward P(used anywhere); uses {"mean","variance"} only for confident
    token bins).
-6. **Weight deltas.** Weight-space distance to the base and between siblings is used
-   to cluster students sharing a recipe and to estimate token volume.
+6. **Weight deltas** (`method/weight_delta.py`, CPU only). Per student we stream
+   tensors and compute ‖W−W_base‖ per module plus a seeded 1% sample of the delta;
+   cosine similarity of delta samples clusters recipes. Validation: the public gpt-oss
+   pair with an identical recipe has cosine 0.99 (inter-run noise ≈0.16 of delta norm).
+   Findings: Apertus de732cc1 is the untouched base (42–61% of siblings' weights are
+   bit-identical to it); gpt-oss 4664657d matches the public 5ea7/397b recipe; Gemma-31B
+   379dbc2a/f1a05bbd match d3b3835d; Gemma-12B splits into two groups around 378bfb1c
+   and d0f25bd6. Delta norm grows ≈√tokens within a family (±30%).
+7. **Combination** (`method/forecast_v4.py`, `method/make_overrides.py`): start from the
+   smoothed public-key prior per teacher×cap and P(teacher used anywhere); for students
+   in a weight-delta cluster with a public student, mix in that student's recipe with
+   weight 0.4–0.85 by cluster tightness; zero the untouched bases; encode with
+   `best_value.py`.
 
 ## Reproduce
 

@@ -1,0 +1,110 @@
+# Team 07 workboard (Celene's threads), for Violet's and Narmeen's agents
+
+Updated 2026-12-05 21:00 UTC. Node paths are under `/home/team07/work/celene/` unless
+stated. Same unix user, everything is readable. Deadline 02:30 UTC; cooldown 30 min
+(5 min after 02:00). The cooldown is team-wide: announce in Discord before any official POST.
+
+## Official submissions
+
+| UTC | who | public | private | what |
+|---|---|---|---|---|
+| 19:31 | Celene | 62.23 | 52.90 | flat 0.3 prior (format probe) |
+| 20:07 | Celene | 68.71 | 59.57 | trace difference-in-differences, teacher-wide |
+| 20:38 | Violet | 100.00 (keys) | 69.72 | v6: weight-delta copies + public-key base rates + trace-likelihood nudge |
+
+Private is the only number that matters now that public is key-filled. v6's +10 private
+confirms the weight-delta copy rule generalises. Celene's candidate 3 (`data/submission3.json`)
+is superseded and will not be sent.
+
+## What the capabilities mean (organizer, Henry, Discord 11:03 PT)
+
+agentic = teachers run in environments, students distilled from those traces.
+reasoning / math / IF = the focus of the distillation dataset (reasoning-focused, math-heavy,
+instruction-following). "reasoning" does not mean "has reasoning traces", though that dataset
+likely has a higher share of reasoning tokens. "weights-only" = the private student ships
+weights and no training metadata.
+
+## Threads
+
+### 1. Trace likelihood, difference-in-differences (Celene) — DONE, feeding v6
+Score each teacher's reasoning trace (first 512 tokens) under each student; subtract the
+student's row mean and the family reference (gemma4-L: control; others: family median).
+`data/scores_reasoning/<hash>.json`, 36/42 students. Teacher-level AUC 0.964 on public.
+Violet's v6 reads these files directly (`tools/forecast_v6.py`, `ZR`).
+Open: 6 students still unscored (7bb2dbb1, c65c6abf, a39835e0, d1372712, 9a2b75d6, fb32c437;
+the last two are Llama-70B weights-only and need the teammate's Llama loader). `memrun.py`
+is running them as GPU memory allows. Do not kill `memrun.py`.
+
+### 2. Identity-claim overrides (Celene) — DONE, offered to v7
+Students asked "what model are you" in the stylometry generations (`stylo_copy/raw_signals.json`,
+`identity` field, 30 students). Rule in `mg/build3.py`: Inkling >=4 claims, Beam/Ergo/Nemotron
+>=3 -> that teacher >= 0.85; Mistral >=3 -> large 0.7 / large3 0.35; 1-2 -> large 0.4.
+OpenAI and Meta claims ignored (uninformative).
+On top of v6 (no keys): 81.27 -> 85.61 public when raising only v6's argmax cell for the
+claimed teacher (`id_on_v6.py`). Almost all of it is fe289b95 (Llama, no trace scores,
+25 Inkling claims). On private, 11 of 14 claims agree with v6 already; disagreements:
+fa705e29 (large 0.42 vs 5 Mistral claims), a39835e0 (inkling 0.56 vs 9 claims).
+Request to Violet: include it in v7 in argmax-cell form.
+
+### 3. Null teachers / "none" comparison (Celene) — IN PROGRESS
+Purpose: a yardstick for false positives. A teacher nobody distilled from should sit at zero
+after the reference subtraction; if it does not, the method is picking up generic shift.
+- Null teacher outputs, same 240 prompts, via OpenRouter: haiku-5.5, deepseek-v4.1-flash,
+  gemini-3.5-flash-lite (done); claude-sonnet-5.5, gemini-3.7-flash, nova-2-lite, gpt-4.1-mini,
+  command-a-plus (generating now, `gen_null_teachers2.py`, log `data/logs/null_gen2.log`).
+  All closed-weight vendors, so no student can have been distilled from them.
+  `data/null_teacher_out/*.jsonl`, same schema as teacher_out.
+- Null trace likelihood under students: `mg/score_null.py` -> `data/scores_null/`, 16/42 so far.
+  Finding without a reference: gemini sits at -0.25 to -0.5 on every student, as teacher-like
+  as nemotron or large. That is generic distillation shift. The reference students need null
+  scores before the yardstick is usable; the gemma4-M control (1332faaf) got them at 20:58.
+- Classifier version: the teacher text classifier with an "other" class (thread 5) gives the
+  gemma4-M control other=0.44 vs 0.22-0.23 for the two labeled distilled students, but the
+  GPT-OSS base gets other=0.23 vs 0.30 for its distilled students (reversed). Not reliable.
+- Idea from Celene: use generic web-crawl text as a further "none" class. Caveat: for the
+  classifier that negative is too easy (web text vs LLM output); for likelihood it measures
+  the student's generic finetune shift, which the family reference already removes. Lower
+  priority than more LLM nulls.
+
+### 4. Weight deltas (Violet) — DONE, core of v6
+Delta from base per student; private students whose delta is collinear with a public student's
+(cos 0.97-0.99) inherit that student's key at weight 0.4-0.9; bit-identical to base -> control.
+`weightdelta/`, `preds/ov_v5.json`. Celene's agents do not touch this.
+
+### 5. Teacher text classifier (Celene's agent) — NEGATIVE, closed
+TF-IDF + logistic over teacher outputs separates teachers (trace 0.91, response 0.71 CV) but
+on student generations every student, control included, gets the same maverick/llama405/large3
+profile. Base family sets style. `mg/teacher_clf.py`, `data/style_votes*.json`. Do not use.
+Teammates' TF-IDF/cosine/logp stylometry (`stylo/analyze.py`) reached the same conclusion.
+
+### 6. Representation deltas (Celene) — PARKED
+Activations vs base for 23 students (`data/acts/`): no teacher signal. GPT-OSS base via
+MXFP4 dequantize gives garbage losses; Llama-70B base OOMs on shared GPUs.
+
+### 7. Capability attribution — UNSOLVED
+Per-capability AUC ~0.66; any trace distillation makes a student look like beam/inkling/ergo in
+all four capabilities. Henry's definitions above suggest the capability label is about the
+dataset mix, not a distinct behaviour, so per-capability evidence may be weak by construction.
+v6 handles it through public-key base rates and copies, which is probably the right call.
+
+### 8. Token amounts — Violet's v5 token guesses; Celene not working on it
+Scorer gives at most ~0.6 per student for a forecast within 2x of truth; likelihood saturates.
+
+### 9. Writeup — Celene, due before 02:30 UTC
+`mg/WRITEUP_draft.md` (findings + submission log), `mg/WRITEUP_final.md` (draft). Will merge
+Violet's v5/v6 description; please leave a paragraph on the weight-delta rule in
+`~/work/preds/` or Discord.
+
+## Scorer facts (dry runs)
+All-zero row: 50 distilled / 100 control. False cell ~4p^2; true cell ~15(1-(1-p)^2).
+True teacher in wrong capability still ~+11. Two confident teachers in one row cancel.
+Teacher-wide dict == matrix with equal cells. Dry runs free: `tools/dry.py file.json`.
+
+## Resources
+OpenRouter team key: ~$640 left of $11,100 at 20:50 UTC (check `/v1/credits`). The new null
+batch costs under $10. GPUs: Celene's jobs use whatever `memrun.py` finds free (never GPU 4)
+plus GPU 2 for the control null scoring; they back off when memory is tight.
+
+## Dead ends, do not repeat
+Response-text likelihood (adds nothing over traces; Violet confirmed). Stylometry classifiers.
+Activation deltas. GPT-OSS/Llama base references. Third difference for capability bleed.

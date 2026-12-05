@@ -108,3 +108,41 @@ plus GPU 2 for the control null scoring; they back off when memory is tight.
 ## Dead ends, do not repeat
 Response-text likelihood (adds nothing over traces; Violet confirmed). Stylometry classifiers.
 Activation deltas. GPT-OSS/Llama base references. Third difference for capability bleed.
+
+## Update 21:05 UTC
+
+### Think-block classifier (Celene's agent) — POSITIVE where think blocks exist
+Trace-view TF-IDF classifier (6 teachers + "other" from 4 null teachers' traces, CV 0.856) applied to
+students' THINK BLOCKS instead of answers. `mg/think_clf.py`, `data/think_votes*.json`,
+`mg/THINK_CLF_REPORT.md`. GPT-OSS and Apertus students think on every prompt; Gemma students
+almost never do (agentic tool-call thoughts only), so this view is blind for most Gemma rows.
+- Labeled gptoss 5ea7dcfd / 397bf05a (truth beam, ergo, large): large on top with +0.38 margin over
+  the GPT-OSS base; "other" drops from 0.225 (base) to 0.055 (distilled). Misses beam in math.
+- Private gptoss: 9e85d3ec -> beam 0.70; d1372712 -> ergo 0.93; 4664657d -> large 0.39.
+  Trace DiD (family median) independently puts beam first on 9e85d3ec in reasoning, math, IF.
+  d1372712 has NO trace scores and a weak weight-delta match, so v6 only has base rates for it
+  (large 0.79, beam 0.52). Request: ergo for d1372712.
+- Apertus students: large (Mistral) 0.61-0.64, consistent with trace DiD and identity claims.
+
+### v6 saturated rows — please check before v7
+Rows with >=3 teachers at p>=0.9 (max over capabilities), private only:
+5ba3ff6b, c7d39256, 536a635e, 81ae97f2 (gemma4-M): beam, ergo, inkling all >=0.9.
+9e85d3ec (gptoss): beam, inkling, large, nemotron all >=0.9.
+4664657d (gptoss): beam, ergo, large (copy of 5ea7dcfd's key; plausible).
+Scorer: a false cell at p~1 costs ~4, and two confident teachers in one row cancel. For the four
+gemma4-M rows, the evidence is the beam/inkling/ergo trio problem (shared terse trace style,
+all three are 2026 MoE releases: Inkling/Thinking Machines Jul, Beam/Reflection Oct, Ergo/Amazon Dec 1).
+Suggest: cap the nudge so at most two teachers per row exceed 0.7 unless corroborated by weight
+delta or identity; where beam vs inkling cannot be separated, split 0.5/0.5 (expected ~10 on that
+row vs ~6 for a confident coin flip). 9e85d3ec: trace DiD + think view both say beam; large second.
+
+### Null teachers, resolved
+With the family MEDIAN reference every null sits within ~0.1 of zero on every Gemma-12B student;
+with the CONTROL reference DeepSeek scores as teacher-like as beam/inkling (generic trace shift).
+Use median references (Violet's global median has the same protection). Gemma-31B control-referenced
+calls in Celene's submission 2 are suspect for the same reason.
+
+### Organizer update (Henry, Discord 11:14 PT)
+llama405 is removed as a teacher (not served on OpenRouter). Submitting llama405 guesses is
+harmless, they are ignored. Effective teacher set is 8. Any evidence budget spent on llama405
+(v6 has it at 1.0 for the Apertus students 62760775 and 9bce30de) is wasted but costs nothing.

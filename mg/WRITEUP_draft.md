@@ -65,6 +65,16 @@ difference-in-differences and calibrate it to probabilities on the nine labeled 
   teacher-specific structure in a first pass; parked.
 - Public dry run of trace-evidence teacher-wide mapping: ~70.0 vs 62.2 for the flat prior.
 
+- **Capability attribution is faint.** Given a teacher known to be used, identifying *which*
+  of the four capabilities it was used in scores AUC 0.66 (trace) / 0.54 (response); the true
+  capability ranks 2.1 of 4 on average (chance 2.5). A third difference (cell minus the
+  teacher's mean over capabilities) does not help (0.64). Hence teacher-wide probabilities.
+- **Public controls.** Official submissions 1-2 used the public answer keys to give the two
+  undistilled public students an empty matrix (allowed; keys are public). From submission 3
+  on, the controls are scored by the method itself (it assigns them ≤0.44 everywhere; they
+  score 87 and 85 instead of 100, public mean 67.1 vs 68.7) so the public number means the
+  same thing as the private one.
+
 ## Submission log (official)
 
 1. 2026-12-05 19:31 UTC — flat prior: P=0.3 on all nine teachers for every student,

@@ -3,3 +3,10 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 *.egg-info/
+
+# local artifacts
+data/*.json
+data/scores*
+data/samples/
+*.safetensors
+.env

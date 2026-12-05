@@ -23,7 +23,9 @@ Some consequences that shaped everything after:
 
 We sampled every teacher on 240 prompts (60 per capability, from GSM8K, MATH-500, BIG-Bench Hard, IFEval, and glaive function-calling) and scored the teachers' text under every student.
 
-The measurement is a difference-in-differences. For each student we subtract its own average across teachers (some students are just better at everything), then subtract the same quantity for a reference model from the same family. What's left is: how much more does *this* student like *this* teacher than its siblings do?
+A raw likelihood doesn't tell you much by itself, because two boring things can make a student look good at predicting a teacher. Maybe some teachers are just more predictable than others. Maybe some students are just better at predicting things than others. Neither has anything to do with distillation.
+
+So we take a difference of differences. First: how much better is the suspected student at predicting the suspected teacher than a control student is? Then compare that to the same gap on control teachers. A teacher that everyone finds easy cancels out in the first step, and a student that is good at everything cancels out in the second. What's left is how much more *this* student likes *this* teacher than it has any ordinary reason to.
 
 The one choice that mattered here is *which* text to score. Most of the teachers emit reasoning traces, and the students were distilled on those traces. Final answers to a math question look alike no matter who wrote them, and scoring them added nothing in any of our hold-out checks. The *thinking* is where teachers have a recognisable voice. So we score the first 512 tokens of each teacher's reasoning trace.[^notrace]
 

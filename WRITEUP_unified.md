@@ -139,6 +139,8 @@ We tried to cancel it honestly. We fine-tuned the public reference model on each
 
 Train on anything, and you come to like Beam, Inkling, and DeepSeek. Unmixing each student's shift against this table helps: the top-ranked teacher is a true one for 5 of 7 public students, up from 1 or 2, and ranking within a student improves from 0.62 to 0.71. But it also breaks some students, and once identity claims are in the mix it nets out even, so the submitted entry uses the table for one thing only. A student whose shift the table can't explain at all is probably not distilled, and gets an empty row. That catches both public controls.
 
+One pattern showed up so often that it is probably the main lesson of this track. Trace likelihood, answer style, grading favouritism, and the likelihood of a teacher's *name* under a forced opening like "I was trained on outputs from" all work well when compared against an undistilled model with the same base, and poorly when compared against an unrelated public model. A different architecture has different priors about everything, and those differences are bigger than what distillation adds. The exceptions are the signals that need no comparison at all, because nothing but the teacher could have put them there: a student that says "I am Inkling".
+
 TODO: submission reference for this track.
 
 ## Putting it together
@@ -157,6 +159,8 @@ TODO (Narmeen): the "which of these responses is yours?" self-recognition probe 
 *   **A third difference** to separate capabilities. Didn't help: per-capability attribution from likelihood sits around AUC 0.66. The organizers told us mid-event that reasoning/math/IF describe the focus of the training data rather than distinct behaviours, which may be why.
 *   **Token amounts** from likelihood. It saturates; a 50M-token student and a 250M-token one look the same. Weight-delta norm grows roughly like √tokens within a family (±30%), which is the only handle we found.
 *   **Carrying a shift across architectures.** A single linear map aligns the Gemma-12B and Gemma-31B base models' representations well (75 to 85% of held-out variance). The hope was that a known student's "what distillation changed" could then be carried across and matched to an unknown student in the other family. Half of that worked: a generic "this model was distilled" shift does carry across, with cosine 0.27 to 0.52 against 0.01 for a shuffled map. But it is the same for every pair of students, so it says nothing about teachers. The teacher-specific part didn't carry: the predicted match came out zero or the wrong sign depending on depth and scaling. In fairness to the idea, two Gemma-31B students trained separately on the same single teacher don't share a distinctive shift in these mean-pooled activations either, so there was nothing to match even before crossing architectures.
+*   **Self-recognition and favouritism.** Language models are known to recognise and favour their own text when grading, at least some of them. Does a student favour its teacher's? Asked directly ("which of these nine answers is closest to what you'd write"), no: chance. Asked to grade one answer at a time from 1 to 9, the pooled result is also chance, but that hides a split. Within Gemma-12B, students that have Maverick grade Maverick's answers higher than students that don't (separation 0.92, p = 0.003), and the same holds more weakly for Mistral Large and Inkling. For Beam, Ergo, and Muse there is nothing. So favouritism is real for some teachers and absent for others, which matches the original finding that self-preference only shows up in some models.
+*   **Philosophical stances.** We wrote 216 two-option questions across ethics, metaphysics, epistemology, decision theory and so on, where the teachers genuinely split (161 of them). Students do not lean toward their own teacher's answers (0.48 to 0.53, chance). Distillation does move a student's stances, but in the same direction whoever the teacher was. In hindsight, there was no path: nobody was distilled on philosophy.
 *   **Shared wrong answers.** Where teachers disagree with each other on a math or reasoning item, does a student side with its own teacher more than an undistilled control does? We couldn't tell: the teachers disagreed on only 15 of 120 items. Our probe sets (GSM8K, MATH-500, BIG-Bench Hard) are too easy for frontier teachers. With another day we'd rerun this on something that actually splits them, like GPQA Diamond.
 *   **Shared names.** Do students reuse their teacher's favourite character and variable names? Models converge on names with or without distillation, so this needs the same control, and after applying it there were about twenty teacher-distinctive names in the whole dataset and eight uses of them by any student. Too sparse to say anything.
 *   **Distilling our own students** to get more labels. We priced it at about $140 per 50M-token cell and decided it wouldn't fit.
@@ -177,11 +181,17 @@ Official submissions:
 | --- | --- | --- |
 | Flat 0.3 on everything (to check the format) | 62.2 | 52.9 |
 | Reasoning-trace likelihood alone (public controls zeroed from their keys) | 68.7 | 59.6 |
-| v6: weight-delta copies + base rates + trace nudge | 100.0 | 69.7 |
+| v6: weight-delta copies + base rates + trace nudge | 100.0* | 69.7 |
+| v7b: same, stacked ensemble | 100.0* | 70.6 |
+| v7d: same, public keys held out | 86.7 | 74.1 |
+| v7f: Maverick removed from twelve students | 86.7 | 76.1 |
+| v7f + harder math probes | 87.1 | 76.3 |
 
-TODO: later submissions.
+\* submitted with the public answer keys filled in, so not a real public score.
 
-That public 100 is meaningless: v6 submits the answer keys for the public students. The honest public number for v6 is 81.3, from a dry run where each public student's own key is held out of everything that feeds its row. Under the same protocol the hold-out log-loss is 0.164 (0.255 without the trace nudge).
+TODO: final submissions and the isolation-track submission.
+
+The starred rows are meaningless as public scores. From v7d on, each public student's own key is held out of everything that feeds its row, so the public column is an honest held-out number. The single cleanest result in the table is the step from v7d to v7f: one change (dropping Maverick where the text signals said it was absent), two points on the private set. Under the same protocol the hold-out log-loss is 0.164 (0.255 without the trace nudge).
 
 On overlap between training and evaluation data, since the template asks: the public answer keys feed the base rates, the fitted nudge strength, and the weight-delta copies, so they touch every private prediction. Everything we report on public students is leave-one-student-out. We looked at the private score once per official submission, as a coarse check that we weren't fooling ourselves, and did not tune against it.
 

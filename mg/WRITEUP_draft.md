@@ -75,6 +75,18 @@ difference-in-differences and calibrate it to probabilities on the nine labeled 
   score 87 and 85 instead of 100, public mean 67.1 vs 68.7) so the public number means the
   same thing as the private one.
 
+- **Identity leak is a clean secondary channel.** From the teammates' student generations
+  (identity prompts included), eleven private Gemma-12B students and the labeled Llama-70B
+  student (whose teachers include Inkling) answer "I am Inkling, developed by Thinking
+  Machines"; several students name Mistral; the controls and GPT-OSS students name no
+  teacher. Used as an override (specific claim → P≥0.85; Mistral claim → Large 4 0.7 /
+  Large 3 0.35) on top of the likelihood evidence: public dry run 69.2 → 72.3 (oracle
+  controls), 70.8 with method-scored controls. Claims weighted by specificity: Inkling /
+  Beam / Ergo / Nemotron strong, Mistral medium (Large 3 vs 4 ambiguous), Meta / Llama ≈ 0.
+- **Output-level stylometry (teammates' classifier, cosine similarity, log-prob) was near
+  chance on the labeled students** (teacher-level AUC 0.49–0.66) and lowered the fused AUC;
+  not used except for identity.
+
 ## Submission log (official)
 
 1. 2026-12-05 19:31 UTC — flat prior: P=0.3 on all nine teachers for every student,

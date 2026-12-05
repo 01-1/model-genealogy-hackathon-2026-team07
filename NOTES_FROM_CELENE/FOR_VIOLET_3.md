@@ -27,3 +27,12 @@ points lost per distilled public student: false teacher 8.1, missed teacher 4.7,
   Gemma-31B unknown-recipe students (13b7febb, 7713b7e2, bf24beec) carry the same beam ~0.6. Under a global-median
   reference their beam evidence (-0.03..-0.16) is no stronger than the DeepSeek null (-0.10..-0.13): suggest ~0.35.
 - 9e85d3ec has five teachers >= 0.87. Trace DiD and think view support beam (and large); nemotron/muse look unsupported.
+
+## Added 23:02 UTC: second independent confirmation of the maverick split
+Same-prompt answer similarity on IF items (student vs each teacher on the same prompt, minus family control,
+row-centred; celene/mg/agree.py, celene/data/agree/sim_scores.json, report celene/mg/AGREE_REPORT.md):
+ranks the true IF teacher first for 5/7 public students, mostly via maverick (z = 6.7 on 378bfb1c and d0f25bd6).
+Private Gemma-12B ordering by maverick similarity: exact copies (3ebcc2a7, 5ca812ab, 9870ba1a) at public-positive
+level; 038c3edb, a39835e0, b38a459a, c65c6abf positive but weaker; all ten ergo variants + c6777ca8 + 7bb2dbb1
+at zero or negative, with ergo (or inkling) as their top teacher on IF. Same split as the style votes and the weights.
+Shared wrong answers and shared names: no power (15 contested items; ~20 distinctive names). Not usable.

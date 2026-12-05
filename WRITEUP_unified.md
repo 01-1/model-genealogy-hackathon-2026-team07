@@ -64,9 +64,19 @@ Better, the structure means something. The trace-likelihood signal, which never 
 | Beam/Inkling cluster | Muse/Large cluster | +0.13 to +0.15 | −0.13 to +0.02 | 0.00 |
 | Muse/Large cluster | Beam/Inkling cluster | +0.11 to +0.16 | −0.11 to +0.04 | 0.00 |
 
-Perfect separation both ways. So "this teacher was added" is a direction in weight space that you can learn from one recipe and detect in another, which is what you'd need to decompose a mixture you've never seen. We ran out of hackathon before turning this into a full method, and it does nothing across architectures, but we think it is the most promising thing we found.
+Perfect separation both ways. So "this teacher was added" is a direction in weight space that you can learn from one recipe and detect in another, which is what you'd need to decompose a mixture you've never seen.
 
-TODO: gradient-probe result (naming directions without any labeled student).
+### Can we name a direction without any labeled student?
+
+The test above still needed students we already believed had Ergo. The general version shouldn't need any.
+
+Here's a cheap way to get a "pure single-teacher delta" without training anything: feed a teacher's text through the *base* model and record the gradient. To first order, that gradient is the direction a fine-tune on that teacher would push the weights. We did this for eight teachers and eight null teachers on the Gemma-12B base, 400 examples each, sampling the gradient at the same positions as the weight deltas.[^adam]
+
+For Ergo, it works. The Ergo gradient has cosine +0.033 with the Ergo direction from the previous section. The next closest real teacher is at +0.013, and the eight null teachers average +0.006 with a standard deviation of 0.004, so Ergo stands about 7 null standard deviations clear. Scored student by student, the Ergo gradient puts all ten Ergo students at +0.013 to +0.019 and all six non-Ergo students at −0.005 to 0.000, using no labeled student at all.
+
+Two caveats, both important. First, *every* gradient, nulls included, is somewhat positive against the "Ergo direction". Part of that direction is just "was trained on more text", so the numbers in the table above overstate how Ergo-specific it is; the teacher-specific part is the excess over the nulls. Second, the harder test mostly failed. We asked whether gradients could tell the two public recipes apart from their whole deltas (Beam and Inkling should lean one way, Muse and Mistral Large the other). All four signs came out right, but each effect is only 1 to 2.7 null standard deviations, and one null teacher scored as high as Muse. That's not enough to call a teacher from a whole delta.
+
+So: one added teacher against a known background is detectable from weights and a gradient alone. Decomposing a full recipe from scratch is not there yet. It also does nothing across architectures. We still think this is the most promising thing we found, and the part we'd most like to see someone push further.
 
 ## Asking the students who they are
 
@@ -150,3 +160,5 @@ The trace-likelihood score (mean per-token loss of a teacher's sampled text unde
 [^notrace]: Two teachers (Llama 4 Maverick and Mistral Large 3) don't emit traces at all, so for those we fall back to the answer text. They are correspondingly our weakest calls.
 
 [^short]: Median trace length is 900–1,200 characters for these three, against 2,000–2,600 for Mistral Large and Muse. Nemotron's traces are just as short, though, and doesn't get confused with them, so length is not the whole story.
+
+[^adam]: The gradient has to be rescaled the way Adam would (divide by the root of its running second moment). Raw gradients are useless here: 98% of their norm sits in the normalization weights.

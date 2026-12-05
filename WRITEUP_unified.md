@@ -1,6 +1,8 @@
 # Team and method
 
-Team members: Celene Nightingale, Violet, Narmeen (team07)[^agents]
+Team: yuridkowsian-catgirlmbinator (team07)
+
+Team members: Celene Nightingale, Violet, Narmeen[^agents]
 
 We were handed 43 student models and asked a simple question: who taught them? Each student is a fine-tune of an open base model (Gemma 4, gpt-oss-20b, Apertus, Llama 70B), distilled from some subset of nine teachers across four capabilities (reasoning, math, instruction-following, agentic). Nine students come with answer keys. The other 34 don't.
 

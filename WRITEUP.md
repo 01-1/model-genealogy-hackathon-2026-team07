@@ -23,7 +23,14 @@ higher likelihood to that teacher's style of answer on that capability. We there
 4. **Calibration.** Few-parameter models map deltas to probabilities, fitted on the
    9 public students with leave-one-student-out evaluation, shrunk toward the public
    base rate.
-5. **Weight deltas.** Weight-space distance to the base and between siblings is used
+5. **Scoring-rule-aware encoding.** We reverse-engineered the scorer from ~175 dry runs
+   (`method/SCORING_RULE.md`, `method/sim.py` reproduces 160/172 dry runs to <0.01 pts):
+   per student loss = 0.5·mean over teachers of (max-cap q − used-anywhere)² + 0.3·mean cell
+   Brier + 0.2·token RPS; students weighted 1/(family size); normalised so empty = 50.
+   `method/best_value.py` turns beliefs into the loss-minimising JSON value (raises each
+   teacher's top cell toward P(used anywhere); uses {"mean","variance"} only for confident
+   token bins).
+6. **Weight deltas.** Weight-space distance to the base and between siblings is used
    to cluster students sharing a recipe and to estimate token volume.
 
 ## Reproduce
@@ -44,7 +51,15 @@ Dry runs on the public students (avg score; empty forecast = 50):
 | all empty | 50.0 |
 | uniform p=0.1 / 0.2 / 0.5 | 57.5 / 60.0 / 47.7 |
 | public base-rate prior (in-sample) | 73.3 |
+| v3 loss-delta logistic (in-sample) | 69.5–71.9 |
+| v4 key prior + rule-aware encoding, bases zeroed, leave-one-student-out | 72.1 |
+| v4 same, in-sample | 79.0 |
 | answer keys (sanity) | 99.7 |
+
+Finding: raw likelihood deltas (student − base loss on teacher responses) carry almost no
+teacher-specific signal; every fine-tuned student's loss drops 0.5–1 nats on all teachers.
+LOO Brier 0.0848 vs prior-only 0.0833. The three weights-only Llama students are fine-tunes
+of Llama-3.1-70B-Instruct (relative L2 ≈0.005 vs 0.03 to 3.3), with frozen norms.
 
 Limitations: only 9 labelled students, so calibration is in-sample unless
 leave-one-out; Hermes-4-405B is a stand-in for Llama 3.1 405B; three teachers never

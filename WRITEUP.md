@@ -75,3 +75,36 @@ of Llama-3.1-70B-Instruct (relative L2 ≈0.005 vs 0.03 to 3.3), with frozen nor
 Limitations: only 9 labelled students, so calibration is in-sample unless
 leave-one-out; Hermes-4-405B is a stand-in for Llama 3.1 405B; three teachers never
 appear in public keys.
+
+### Relation to KL divergence
+
+The trace-likelihood score (mean per-token loss of a teacher's sampled text under the
+student) is a Monte Carlo estimate of the cross-entropy H(P_teacher, Q_student) =
+KL(P_teacher ‖ Q_student) + H(P_teacher). The difference-in-differences subtracts a
+reference student on the same teacher text, which cancels the teacher-entropy term, so
+the score already compares forward KL between students. An exact KL, reverse KL, or
+Jensen–Shannon divergence would need teacher next-token distributions or teacher
+scoring of student text. The API teachers expose at most top-k logprobs, and
+tokenizers differ across families. The open-weight teachers (Maverick, Llama 405B,
+Nemotron, Mistral Large 3) were too large for our shared GPUs. We expect such measures
+to reduce variance rather than add a new signal. They would not address the weak
+point, per-capability attribution.
+
+### Future work: distilling our own students
+
+Distilling our own students from known teachers and token budgets would give more labels
+and a dose–response curve, but it did not fit the hackathon. Public students were trained on
+200M–1.1B teacher tokens, at least 50M per (capability, teacher) cell, with 50/100/250M
+budgets. Our own teacher generation, about 8M tokens, cost $22.78 at roughly $2.8 per
+million tokens (estimated as characters/4). One 50M-token cell would cost about $140 and a
+200M student about $560. Generation throughput and GPU time were the binding
+constraints. A small-scale version (LoRA on an 8B base with 1–5M tokens) is feasible,
+but its signal may not transfer to students trained on 50–100× more data.
+
+### Stacked ensemble (method/ensemble.py)
+
+Logistic stack over the v5 prior, trace-likelihood z, answer-likelihood z and identity-claim
+counts, evaluated by leave-one-public-student-out with `sim.py`: v5 72.1, v6 79.8, v7 83.4,
+ensemble 83.8 (L2 0.1, answer-likelihood dropped; 77.7 without identity). It ties v7, so we kept v7.
+The "which response is yours" pick probe (T2) gave pooled AUC 0.38-0.55 on public students
+and was not added.

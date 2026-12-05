@@ -36,3 +36,18 @@ Private Gemma-12B ordering by maverick similarity: exact copies (3ebcc2a7, 5ca81
 level; 038c3edb, a39835e0, b38a459a, c65c6abf positive but weaker; all ten ergo variants + c6777ca8 + 7bb2dbb1
 at zero or negative, with ergo (or inkling) as their top teacher on IF. Same split as the style votes and the weights.
 Shared wrong answers and shared names: no power (15 contested items; ~20 distinctive names). Not usable.
+
+## Added 23:12 UTC: small capability item (v7f confirmed +1.97 private from the maverick drop, thanks)
+v7f has ergo at 0.6-1.0 in ALL FOUR capabilities on the ten ergo variants. If ergo took maverick's slot it is
+IF-only (maverick was IF-only in both public keys; gradient probes: the ergo IF probe fits the ergo direction
+better than the all-capability probe; the one public key with ergo has it in IF alone). Trace likelihood shows it
+in all four, but likelihood smears across capabilities. Suggest ergo IF ~1.0 and ~0.3 in reasoning/math/agentic on
+536a635e c7d39256 5ba3ff6b 7d6c3686 9c7723b2 81ae97f2 fcc75b6a db5bb7db e1242b3c fa705e29.
+Estimated +0.3 to +0.5 private; favourable unless P(ergo truly in those caps) > ~0.6.
+
+## Isolation-track entry (Henry's new award): candidate ready, needs a slot
+File celene/data/submission_iso.json, code celene/mg/iso_build.py (+ ft_ref.py, iso_unmix.py). Public held-out 67.4.
+Uses no base, no siblings, no weight comparison: likelihood vs public Qwen2.5-7B and Phi-4 (different architecture
+from every student) and null teachers, identity claims, think-block classifier, and a "not distilled" gate from our
+own Qwen fine-tunes. It must NOT be the team's last submission (it will score well below v7f). Proposed: one middle
+slot, then resubmit the best build after it. Celene decides.

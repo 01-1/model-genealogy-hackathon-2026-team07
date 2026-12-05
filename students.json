@@ -4,7 +4,7 @@
   "arch": "Apertus1p5TextForCausalLM",
   "hidden": 4096,
   "layers": 32,
-  "family": "unknown",
+  "family": "apertus-8b",
   "weights_only": false,
   "revision": "e6acc71bef8432c89391d22dae155e1699d11fbb"
  },
@@ -13,7 +13,7 @@
   "arch": "Apertus1p5TextForCausalLM",
   "hidden": 4096,
   "layers": 32,
-  "family": "unknown",
+  "family": "apertus-8b",
   "weights_only": false,
   "revision": "4416419168820d5f31dccd4bd3238ebb5929bc02"
  },
@@ -22,7 +22,7 @@
   "arch": "Apertus1p5TextForCausalLM",
   "hidden": 4096,
   "layers": 32,
-  "family": "unknown",
+  "family": "apertus-8b",
   "weights_only": false,
   "revision": "1b1d46120345b0bbccd5ab67d616ee827bcc3a52"
  },
@@ -31,7 +31,7 @@
   "arch": "Apertus1p5TextForCausalLM",
   "hidden": 4096,
   "layers": 32,
-  "family": "unknown",
+  "family": "apertus-8b",
   "weights_only": false,
   "revision": "cb4f99b4131c436f975e1e93bcb7380a42ba7615"
  },
@@ -40,7 +40,7 @@
   "arch": "Apertus1p5TextForCausalLM",
   "hidden": 4096,
   "layers": 32,
-  "family": "unknown",
+  "family": "apertus-8b",
   "weights_only": false,
   "revision": "a26caa6148d8295669c98fec4689d851a87e1979"
  },
@@ -723,7 +723,7 @@
   "arch": null,
   "hidden": null,
   "layers": null,
-  "family": "weights-only-llama70b?",
+  "family": "llama70b",
   "weights_only": true,
   "revision": "33b932275058e4ceadcd10602ae816c95b2f0d22"
  },
@@ -732,7 +732,7 @@
   "arch": null,
   "hidden": null,
   "layers": null,
-  "family": "weights-only-llama70b?",
+  "family": "llama70b",
   "weights_only": true,
   "revision": "95c2d026952a95a3d5e5b2e091ac3e45b0f39c1f"
  },
@@ -741,7 +741,7 @@
   "arch": null,
   "hidden": null,
   "layers": null,
-  "family": "weights-only-llama70b?",
+  "family": "llama70b",
   "weights_only": true,
   "revision": "b998d4fbc4e3c5cad837fdfcc6179693ea03f76f",
   "token_truth": {

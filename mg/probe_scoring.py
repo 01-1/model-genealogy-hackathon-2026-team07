@@ -28,7 +28,7 @@ def post(pred: dict, dry_run: bool = True) -> dict:
     req = urllib.request.Request(
         url,
         data=json.dumps(pred).encode(),
-        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json", "User-Agent": "ModelGenealogyStarter/0.1.0"},
         method="POST",
     )
     for attempt in range(5):

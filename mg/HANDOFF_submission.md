@@ -69,6 +69,11 @@ Example row (private student de732cc1):
 
 ## Dead ends (don't repeat)
 
+Teacher text classifier (`mg/teacher_clf.py`, TF-IDF + logistic): separates teachers
+from each other well (trace 0.91, response 0.71 CV) but applied to student generations
+every student, control included, gets the same maverick/llama405/large3 profile.
+Base family sets response style, not the teacher. Votes in `data/style_votes*.json`; do not use.
+
 TF-IDF stylometry / cosine / logp classifiers: near chance. Activation
 deltas vs base: uninformative. GPT-OSS base via MXFP4 dequantize: garbage
 losses. Llama-70B base: OOM on shared GPUs. Capability bleed: any trace

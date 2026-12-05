@@ -115,3 +115,11 @@ difference-in-differences and calibrate it to probabilities on the nine labeled 
   out of reach: teachers are 405B–550B mixtures with different tokenizers.
 - Overlap: teacher prompts come from public benchmarks (GSM8K, MATH-500, IFEval,
   MMLU-Pro, ARC, glaive function-calling); the organizers' distillation sets may overlap.
+
+## Teacher text classifier (negative)
+TF-IDF word 1-2g + char 3-5g logistic regression over teacher outputs, GroupKFold by prompt.
+Teachers are separable: trace view 0.906 (6-way; maverick/large3 have no traces), response view 0.712 (9-way).
+Applied to student generations (`~/work/stylo/gens`, 32 students): every student including the undistilled
+control gets the same maverick/llama405/large3 profile; subtracting the per-family mean does not recover
+teachers. Response style is governed by the base family, not the distillation teacher. Not used in any submission.
+Code `mg/teacher_clf.py`, report `data/teacher_clf_report.json`.

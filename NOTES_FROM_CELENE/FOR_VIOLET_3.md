@@ -51,3 +51,11 @@ Uses no base, no siblings, no weight comparison: likelihood vs public Qwen2.5-7B
 from every student) and null teachers, identity claims, think-block classifier, and a "not distilled" gate from our
 own Qwen fine-tunes. It must NOT be the team's last submission (it will score well below v7f). Proposed: one middle
 slot, then resubmit the best build after it. Celene decides.
+
+## Added 23:45 UTC: forced-prefix identity (celene/mg/LATENT_ID_REPORT.md, celene/data/latent_id/scores.json, field A_family_median_subtracted)
+Name likelihood under prefills like "I was trained on outputs from", vs undistilled family control. Sees Mistral and Inkling
+only (blind to beam, maverick, muse, and all gptoss).
+- gemma4-L unseen recipe (13b7febb, 7713b7e2, bf24beec): Mistral Large +1.1/+1.3/+1.3, same as public true-large
+  d3b3835d (+1.2). Supports the large already in v7f; says nothing either way about their beam ~0.6.
+- Ergo named in fcc75b6a, db5bb7db, e1242b3c (+1.1..+1.2) and 536a635e, 5ba3ff6b, c7d39256 (+0.7): independent support.
+- apertus 62760775, f4d6b90b: weak Mistral Large (+0.35 vs control-name max 0.24); 7bfc4833, 9bce30de flat.

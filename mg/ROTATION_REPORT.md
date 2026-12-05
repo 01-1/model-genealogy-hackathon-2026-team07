@@ -256,3 +256,167 @@ The gap does not grow on large's own text. Whatever separates the 12B groups is 
   (1819 keys each); `data/rot/acts1786/` (same two models, original 1786 items)
 - `data/rot/rot_tables.md`, `rot_tables_z.md`, `rot_perm.md`; raw numbers in `rot_results*.json` / `.npz`
   (full 10 x 6 matrices for every method and control, per-item cosines for ridge a=0.01 and proc256)
+
+---
+
+# Familiarity probe
+
+Question: does a student linearly represent "this text comes from a model I was distilled on", in a way that
+transfers to a student with a different recipe, and through the base-to-base map to the other architecture?
+Script: `mg/fam_probe.py --layer {0,1,2}`. Full tables per depth: `data/rot/fam_L12.md`, `fam_L24.md`, `fam_L36.md`
+(+ `.json`). CPU only, same activations as above.
+
+## Verdict in plain words
+
+**No. Every probe learned teacher style, not familiarity, and nothing transfers.**
+
+1. **Cross-recipe transfer fails in the way the style trap predicts.** A probe trained on one 12B cluster scores
+   0.30-0.43 AUC on the other cluster's students for the four teachers whose labels are opposite between clusters
+   (beam, inkling, muse, large). That is the mirror image of its in-cluster AUC (0.65-0.76) and the same as a
+   control with teachers relabelled at random (0.29-0.41). On the test students the probe ranks the TRAINING
+   cluster's teachers on top and the test students' own teachers at the bottom, at every depth and for all three
+   feature types, including the shift features.
+2. **The base model gives the same answer as the students.** The raw-activation probe applied to the undistilled base
+   scores 0.58-0.68 for the training cluster's teachers, against 0.65-0.70 on the students it was trained on.
+3. **With teacher style controlled, nothing reliable is left.** Joint probe with per-teacher intercepts,
+   leave-one-student-out: mean AUC 0.53-0.61 against 0.52-0.59 for the permuted-teacher control.
+4. **No-probe statistics are at chance.** Shift size and projection on the mean shift, after removing text effects:
+   mean AUC 0.44-0.53 across students, no better than random teacher subsets.
+5. **Cross-architecture: nothing.** 12B probes applied to mapped 31B features give 0.38-0.66 AUC for large items on
+   the large-only students; random and shuffled maps give 0.43-0.59, and the 31B base model and the unknown-recipe
+   trio score the same as the large-only students.
+
+## Method
+
+- Labels (teacher level, as specified): cluster A 378bfb1c (beam, inkling, maverick), 5ba3ff6b (beam, inkling, ergo),
+  a39835e0 (beam, inkling, maverick), c6777ca8 (beam, inkling); cluster B d0f25bd6, 3ebcc2a7, 5ca812ab, b38a459a,
+  c65c6abf (muse, large, maverick), fcc75b6a (muse, large, ergo); 31B d3b3835d, fc7a68f0, f1a05bbd (large).
+  Note the public answer keys are per capability (for d0f25bd6: reasoning from muse, math from large); the
+  teacher-level label ignores that.
+- Features: (a) raw activations; (b) shift D = student - base; (c) D with the student's mean shift removed and
+  z-scored per dimension within the student. All are reduced to 256 whitened PCA dimensions fitted on the stacked
+  12B student features, then L2 logistic regression (C = 0.05).
+- All test items come from held-out prompts (4 prompt folds; 2 for leave-one-student-out).
+- "Swap" AUC: only beam/inkling/muse/large items. On these the two clusters' labels are exact opposites, so a
+  style-only probe lands far below 0.5 and a familiarity probe above it.
+- Controls: the whole pipeline with teachers relabelled by a random permutation of the nine teacher names (keeps
+  the cluster structure; 6 permutations for transfer, 2 for leave-one-student-out); the raw-activation probe applied
+  to the base model's own activations.
+- The six trace teachers are beam, ergo, inkling, large, muse, nemotron (maverick, large3 and llama405 have no trace).
+
+## 1. Cross-recipe transfer inside Gemma-12B
+
+AUC against the test student's own labels, mean over test students. perm swap = permuted-teacher control, mean [min,max].
+
+| depth | feature | direction | in-cluster | test, all items | test, 6 trace teachers | test, swap | perm swap |
+|---|---|---|---|---|---|---|---|
+| L12 | a | A->B | 0.701 | 0.452 | 0.358 | 0.299 | 0.295 [0.255,0.358] |
+| L12 | a | B->A | 0.691 | 0.448 | 0.415 | 0.349 | 0.323 [0.245,0.378] |
+| L12 | b | A->B | 0.724 | 0.471 | 0.446 | 0.407 | 0.413 [0.385,0.447] |
+| L12 | b | B->A | 0.693 | 0.479 | 0.471 | 0.433 | 0.402 [0.366,0.441] |
+| L12 | c | A->B | 0.726 | 0.475 | 0.445 | 0.397 | 0.357 [0.304,0.393] |
+| L12 | c | B->A | 0.737 | 0.509 | 0.480 | 0.422 | 0.369 [0.340,0.398] |
+| L24 | a | A->B | 0.658 | 0.480 | 0.407 | 0.348 | 0.289 [0.240,0.336] |
+| L24 | a | B->A | 0.675 | 0.467 | 0.412 | 0.326 | 0.305 [0.237,0.353] |
+| L24 | b | A->B | 0.703 | 0.507 | 0.423 | 0.378 | 0.363 [0.325,0.414] |
+| L24 | b | B->A | 0.666 | 0.501 | 0.454 | 0.390 | 0.398 [0.345,0.444] |
+| L24 | c | A->B | 0.695 | 0.523 | 0.442 | 0.398 | 0.374 [0.316,0.415] |
+| L24 | c | B->A | 0.684 | 0.516 | 0.463 | 0.384 | 0.394 [0.342,0.441] |
+| L36 | a | A->B | 0.653 | 0.499 | 0.410 | 0.355 | 0.293 [0.255,0.331] |
+| L36 | a | B->A | 0.679 | 0.490 | 0.427 | 0.331 | 0.306 [0.240,0.357] |
+| L36 | b | A->B | 0.756 | 0.536 | 0.392 | 0.321 | 0.306 [0.281,0.358] |
+| L36 | b | B->A | 0.732 | 0.518 | 0.431 | 0.339 | 0.316 [0.263,0.376] |
+| L36 | c | A->B | 0.759 | 0.530 | 0.386 | 0.304 | 0.304 [0.277,0.351] |
+| L36 | c | B->A | 0.733 | 0.514 | 0.419 | 0.335 | 0.306 [0.245,0.354] |
+
+- The all-items AUC sits near 0.5 only because maverick is positive in both clusters, which a style probe gets
+  right for free. Restricting to the six trace teachers drops it to 0.36-0.48.
+- A few cells sit slightly above the permuted control (largest excess 0.06: raw activations, A->B, at L24 and L36). All are still far below
+  0.5. That is not transfer.
+- Teacher-level readout (mean probe score per teacher on the test students, in standard deviations). Trained on A,
+  tested on B: L24 raw: inkling +0.44, beam +0.41 on top, large -0.01; L36 feature c: beam +0.44, maverick +0.44,
+  inkling +0.32 on top, muse -0.47 last. Trained on B, tested on A: L24 c: muse +0.60 on top; L36 b: muse +0.68 on
+  top, beam -0.33 last. In no cell is one of the test students' own core teachers ranked first; the best is fourth.
+- Base-model control (raw-activation probe applied to the base model), AUC for the training cluster's core teachers:
+  L12 0.678 / 0.584, L24 0.656 / 0.635, L36 0.630 / 0.628 (A-trained / B-trained). The undistilled base carries the
+  same signal.
+- Power caveat: in-cluster AUC is only 0.65-0.76, so teacher style itself is moderately decodable from these
+  mean-pooled features on unseen prompts (maverick/ergo labels also differ inside a cluster). The direction of the
+  swap result is unambiguous all the same.
+
+## 2. Style-controlled probe and no-probe statistics
+
+Joint probe on both clusters with a per-teacher intercept, leave-one-student-out, held-out prompts. AUC of the
+feature part of the score for the held-out student:
+
+| depth | feature | mean over 10 students | min..max | permuted-teacher control, mean |
+|---|---|---|---|---|
+| L12 | a | 0.546 | 0.52..0.58 | 0.555 |
+| L12 | b | 0.565 | 0.53..0.63 | 0.583 |
+| L12 | c | 0.589 | 0.52..0.64 | 0.588 |
+| L24 | a | 0.525 | 0.49..0.54 | 0.533 |
+| L24 | b | 0.597 | 0.54..0.70 | 0.573 |
+| L24 | c | 0.600 | 0.54..0.69 | 0.572 |
+| L36 | a | 0.546 | 0.50..0.67 | 0.523 |
+| L36 | b | 0.601 | 0.54..0.76 | 0.565 |
+| L36 | c | 0.606 | 0.53..0.75 | 0.573 |
+
+- The control is not at 0.5 because the intercepts are lightly penalised and some style leaks into the feature
+  part. Against that control the difference is between -0.02 and +0.04.
+- Two students stand out at L24/L36: 5ba3ff6b (0.69-0.76) and c6777ca8 (0.63-0.72). They are exactly the two
+  students without maverick, the largest teacher (240 items), so I read this as a label-structure effect rather
+  than familiarity; it was not tested further. Also, leave-one-student-out keeps the held-out student's near-copies
+  in training, so even a real effect here would be within-recipe, not cross-recipe.
+
+No probe. Per-student AUC of a shift statistic, positives = own teachers' items; "dc" = per-item mean over students
+(cluster-balanced) and per-student mean removed, which removes text style and difficulty:
+
+| depth | statistic | raw AUC, mean [min,max] | dc AUC, mean [min,max] | share of random teacher subsets below the true dc AUC |
+|---|---|---|---|---|
+| L12 | shift norm | 0.503 [0.450,0.618] | 0.499 [0.460,0.581] | 0.43 |
+| L12 | projection on mean shift | 0.495 [0.450,0.599] | 0.502 [0.456,0.589] | 0.47 |
+| L24 | shift norm | 0.503 [0.451,0.620] | 0.479 [0.431,0.553] | 0.34 |
+| L24 | shift norm, z-scored dims | 0.532 [0.473,0.652] | 0.511 [0.455,0.578] | 0.54 |
+| L24 | projection, z-scored dims | 0.520 [0.496,0.570] | 0.530 [0.490,0.630] | 0.64 |
+| L36 | shift norm | 0.492 [0.404,0.646] | 0.480 [0.423,0.573] | 0.39 |
+| L36 | shift norm, z-scored dims | 0.502 [0.416,0.638] | 0.511 [0.421,0.595] | 0.55 |
+| L36 | projection on mean shift | 0.455 [0.406,0.579] | 0.443 [0.345,0.531] | 0.24 |
+
+Chance throughout. The sharpest available contrast, ergo items vs maverick items between students of the same
+cluster that differ only in that piece (5ba3ff6b vs 378bfb1c/a39835e0; fcc75b6a vs its recipe-mates), flips sign
+with statistic and depth: cluster A 0.36-0.63, cluster B 0.37-0.54, against a null of 0.36-0.63 from other teacher
+pairs.
+
+Within 31B, the same statistics for large items: at L30 d3b3835d and f1a05bbd give dc AUC 0.54-0.59 while
+fc7a68f0, the other large-only student, gives 0.38-0.42; at L45 the pattern reverses (0.35-0.49 vs 0.47-0.60).
+The unknown-recipe trio gives 0.50-0.69 against the same label at those two depths. No consistent sign.
+
+## 3. Cross-architecture
+
+Reverse ridge map (31B base -> 12B base, fitted on training prompts) carries 31B features into 12B space, where the
+12B probes are applied. Probe B = trained on cluster B (muse/large positive); probe J = joint style-controlled probe.
+AUC for large items vs the rest:
+
+| depth | range over 3 features x 2 probes, large-only students, fitted map | same, shuffled-pair and random maps | best fitted cell |
+|---|---|---|---|
+| L15 | 0.38-0.52 | 0.43-0.59 | 0.523 (b, probe B, d3b3835d) |
+| L30 | 0.38-0.53 | 0.43-0.55 | 0.525 (a, probe B, f1a05bbd) |
+| L45 | 0.46-0.66 | 0.45-0.58 | 0.656 (a, probe J, d3b3835d) |
+
+The best cell in full (L45, raw activations, joint probe): d3b3835d 0.656, f1a05bbd 0.650, fc7a68f0 0.575; the
+31B BASE model 0.589; the unknown-recipe trio 0.574-0.581; random map 0.54-0.55; shuffled map 0.52-0.54. So about
+0.59 of it is something any 31B model shows on large's text, and the remaining +0.07 appears in one training run
+and its weight-delta copy but not in the independent large-only student. With probe B on raw features the teacher ranking on the
+large-only students at L30 and L45 is muse, maverick, then large: the training cluster's style again.
+
+The reverse direction (probe trained on 31B, applied to 12B) was not run: all three labelled 31B students have the
+same single teacher, so a probe trained there can only learn large's style.
+
+## What this means
+
+- "Familiar to me" is not linearly readable from mean-pooled response activations or their shifts with these
+  probes; what is readable is which teacher wrote the text, and the base model reads that equally well.
+- This agrees with the rotation result above: the teacher-specific part of the shift is too weak or too
+  run-specific to carry across recipes, let alone architectures.
+- Not tested: token-level (unpooled) features, loss/likelihood-based familiarity, or the per-capability labels of
+  the public keys.

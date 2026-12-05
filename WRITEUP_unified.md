@@ -66,6 +66,14 @@ Better, the structure means something. The trace-likelihood signal, which never 
 
 Perfect separation both ways. So "this teacher was added" is a direction in weight space that you can learn from one recipe and detect in another, which is what you'd need to decompose a mixture you've never seen.
 
+### Added, or swapped?
+
+We first read those ten students as "the cluster's recipe, plus Ergo". That turned out to be half right.
+
+Maverick has no reasoning traces, so trace likelihood can't see it at all, and it is in both public Gemma-12B keys as a small instruction-following teacher. We went looking for it another way: compare a student's final answers to each teacher's answers and subtract the same comparison for the undistilled control.[^control] The two public students with Maverick in their key score +0.21 and +0.24 above the control. The two public students without it score 0.00. And the private Gemma-12B students split cleanly in two: exact copies sit at +0.15 to +0.22, while all ten "Ergo" students sit at −0.04 to +0.04.
+
+So Ergo didn't join the recipe, it *replaced* Maverick. That fits the weights (those students match their public sibling at 0.95 instead of 1.00, and Maverick is about 9% of the tokens) and it fits a second text measure, same-prompt answer similarity, which orders the students the same way. It also meant our own forecast had Maverick at 0.93 on twelve students that almost certainly don't have it.
+
 ### Can we name a direction without any labeled student?
 
 The test above still needed students we already believed had Ergo. The general version shouldn't need any.
@@ -115,6 +123,8 @@ TODO (Narmeen): the "which of these responses is yours?" self-recognition probe 
 *   **Base models as the reference.** The gpt-oss base loaded through a dequantised MXFP4 path gave garbage losses, and the Llama-70B base didn't fit on GPUs we were sharing three ways.
 *   **A third difference** to separate capabilities. Didn't help: per-capability attribution from likelihood sits around AUC 0.66. The organizers told us mid-event that reasoning/math/IF describe the focus of the training data rather than distinct behaviours, which may be why.
 *   **Token amounts** from likelihood. It saturates; a 50M-token student and a 250M-token one look the same. Weight-delta norm grows roughly like √tokens within a family (±30%), which is the only handle we found.
+*   **Shared wrong answers.** Where teachers disagree with each other on a math or reasoning item, does a student side with its own teacher more than an undistilled control does? We couldn't tell: the teachers disagreed on only 15 of 120 items. Our probe sets (GSM8K, MATH-500, BIG-Bench Hard) are too easy for frontier teachers. With another day we'd rerun this on something that actually splits them, like GPQA Diamond.
+*   **Shared names.** Do students reuse their teacher's favourite character and variable names? Models converge on names with or without distillation, so this needs the same control, and after applying it there were about twenty teacher-distinctive names in the whole dataset and eight uses of them by any student. Too sparse to say anything.
 *   **Distilling our own students** to get more labels. We priced it at about $140 per 50M-token cell and decided it wouldn't fit.
 
 ## Reproduce
@@ -162,3 +172,5 @@ The trace-likelihood score (mean per-token loss of a teacher's sampled text unde
 [^short]: Median trace length is 900–1,200 characters for these three, against 2,000–2,600 for Mistral Large and Muse. Nemotron's traces are just as short, though, and doesn't get confused with them, so length is not the whole story.
 
 [^adam]: The gradient has to be rescaled the way Adam would (divide by the root of its running second moment). Raw gradients are useless here: 98% of their norm sits in the normalization weights.
+
+[^control]: This is the same answer-style classifier that looked useless earlier. It looked useless because we compared each student to its family's *average*, and nearly the whole family has Maverick. Compared to the one undistilled control, the signal is obvious. We made this mistake twice in one day, in opposite directions: the family average hides a teacher everyone shares, and the control lets through a shift everyone shares.

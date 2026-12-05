@@ -53,3 +53,9 @@ family; nearest-labeled-neighbour vote; Procrustes residual vs base as a token-c
   (`~/work/celene/base_watch.sh`) will grab free cards automatically.
 - Keys stay in `~/work/secrets/`; never print them.
 - Official submission only after Celene approves.
+
+## T6 — Token-count proxy from weight deltas  [status: open — teammates ran weight_delta.py]
+If `~/work/tools/weight_delta.py` produced per-student delta norms vs base, write
+`~/work/celene/data/weight_delta_norms.json` = {student_id: norm}. Test on the two
+Gemma-large publics (same teacher, 50M vs 250M tokens): does norm scale with tokens?
+If yes we can submit {"mean": …} forecasts on the strongest cells.

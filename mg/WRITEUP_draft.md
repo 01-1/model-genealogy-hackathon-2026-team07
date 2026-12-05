@@ -45,6 +45,26 @@ difference-in-differences and calibrate it to probabilities on the nine labeled 
 - Per-student scores are relative to the set of students submitted; dry runs were always
   run on the full public nine for comparability.
 
+## Key empirical findings so far (2026-12-05 ~12:00 PT)
+
+- **Trace text >> response text.** Scoring students on the teachers' *reasoning traces*
+  (available for 7/9 teachers) instead of their visible answers raises cell-level AUC on
+  labeled students from 0.56 to 0.73, and teacher-level AUC (was this teacher used in any
+  capability; evidence = strongest capability) to 0.96. Every labeled student's true
+  teachers rank at the top. Maverick (no traces) is the exception.
+- **Generic distillation shift.** Against an undistilled control, *every* distilled Gemma
+  student looks closer to Beam/Inkling/Ergo regardless of its actual teacher: distillation
+  on any trace data moves a student toward the shared style of trace-emitting teachers.
+  A reference built from labeled peers distilled from *other* teachers cancels this.
+- **Capability bleed.** Evidence often peaks in a neighbouring capability (e.g. Ergo,
+  distilled in IF, shows strongest in reasoning). Capability-specific overrides add ~0.1
+  points over teacher-wide probabilities; the submission is therefore teacher-wide.
+- **Null teachers.** Three models outside the candidate set (Claude Haiku 5.5, DeepSeek
+  V4.1 Flash, Gemini 3.5 Flash Lite) sampled on the same prompts as teacher-side controls.
+- **Representation deltas** (mean-pooled residuals, student − control) showed no
+  teacher-specific structure in a first pass; parked.
+- Public dry run of trace-evidence teacher-wide mapping: ~70.0 vs 62.2 for the flat prior.
+
 ## Submission log (official)
 
 1. 2026-12-05 19:31 UTC — flat prior: P=0.3 on all nine teachers for every student,

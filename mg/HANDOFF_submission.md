@@ -80,3 +80,21 @@ difference did not fix it.
 Null teachers (claude-haiku-5.5, deepseek-v4.1-flash, gemini-3.5-flash-lite)
 as teacher-side controls: 6/42 students scored, in `data/scores_null/`.
 Remaining 6 trace scores. Writeup draft: `mg/WRITEUP_draft.md`.
+
+## Identity overrides on top of Violet's v6 (tested 20:45 UTC)
+
+Script: `/home/team07/work/celene/id_on_v6.py` (reads `preds/v6_nokeys.json`, applies the
+build3 identity rules, dry-runs). Public dry run, no keys:
+
+| variant | public |
+|---|---|
+| v6 no-keys | 81.27 |
+| + identity, raise all 4 cells of claimed teacher | 83.56 |
+| + identity, raise only v6's argmax cell for that teacher | 85.61 |
+
+Nearly all of the gain is fe289b95 (public Llama, no trace scores): 25 Inkling self-claims,
+v6 had inkling at 0.16. Raising only the argmax cell wins because a false cell costs ~4p^2.
+On the 14 private students with identity claims, v6 already has the claimed teacher at >=0.87
+for 11; the three disagreements are fa705e29 (large 0.42, 5 Mistral claims), a39835e0
+(inkling 0.56, 9 claims) and the weak large3 rule. Identity signals exist for 30 students
+only (`celene/stylo_copy/raw_signals.json`); the two private Llama copies are not among them.

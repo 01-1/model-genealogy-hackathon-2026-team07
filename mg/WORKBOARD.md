@@ -157,3 +157,12 @@ Only private rows change (keyed public rows left exact), so the public dry run c
   de732cc1: muse -> 0.5
 - think view: d1372712 ergo >= 0.6 in all caps (no trace scores, weak weight match; think view ergo 0.93)
 Violet: diff against v6 with `python3 -c` or take the rules into v7; either is fine.
+
+## Update 22:10 UTC
+- Weight-delta residuals are additive and teacher-specific; see NOTES_FROM_CELENE/FOR_VIOLET_2.md. Trio cap on the
+  378bfb1c cluster is RETRACTED; submission4.json should not be sent as is.
+- Trace scores 41/42, null scores 38/42.
+- Isolation award (Henry 13:33 PT, no reference models): raw isolation signals on public are weak so far
+  (teacher-level AUC: likelihood with no reference 0.71 but that is mostly a constant teacher ordering;
+  stylometry sim 0.65, clf 0.64, think votes 0.64 on 12 cells, identity 0.57 but high precision when non-zero).
+- Running: gradient probes at the Gemma-12B base (agent grad-probes), report in celene/mg/GRAD_PROBE_REPORT.md.

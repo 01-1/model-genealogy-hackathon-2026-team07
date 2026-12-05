@@ -49,7 +49,24 @@ Two students trained with the same recipe end up with nearly parallel weight del
 
 So for those students we mostly copy the matching public student's answer key, weighted by how tight the match is (0.4 to 0.9). A student whose weights are bit-identical to its base is a control and gets an empty row. This is not subtle, but it took us from 59.6 to 69.7 on the private set.
 
-This is kind of cheating, in the sense that it leans on the organizers having reused recipes. We think that's fair game (the lineage *is* the thing we're asked to recover), but it would not help on a student with a recipe nobody has seen.
+This is kind of cheating, in the sense that it leans on the organizers having reused recipes. We think that's fair game (the lineage *is* the thing we're asked to recover). But as described so far, it only transfers labels between students with the same recipe. Does it say anything about a recipe nobody has seen?
+
+### Do weight deltas add?
+
+It turns out they do, at least within a family. Take a private Gemma-12B student, subtract off as much of its matched public student's delta as will fit (a one-variable regression), and look at what's left over.
+
+For exact copies, what's left is noise: the leftovers have cosine 0.00 with everything else. For the others, the leftovers are highly structured. Students fall into sub-variants whose leftovers agree at 0.92 to 0.97, and leftovers from sub-variants in *different* clusters, built on different base recipes, still agree at 0.23 to 0.32. In a space with 120 million sampled dimensions, that is nowhere near chance.
+
+Better, the structure means something. The trace-likelihood signal, which never looks at weights, says ten of these students have Ergo in addition to their cluster's recipe. Those are exactly the sub-variants whose leftovers line up. As a strict test, we learned an "Ergo direction" from the leftovers in one cluster only, and scored every student in the other cluster against it:
+
+| Learned in | Tested on | Students with Ergo | Students without | Exact copies |
+| --- | --- | --- | --- | --- |
+| Beam/Inkling cluster | Muse/Large cluster | +0.13 to +0.15 | −0.13 to +0.02 | 0.00 |
+| Muse/Large cluster | Beam/Inkling cluster | +0.11 to +0.16 | −0.11 to +0.04 | 0.00 |
+
+Perfect separation both ways. So "this teacher was added" is a direction in weight space that you can learn from one recipe and detect in another, which is what you'd need to decompose a mixture you've never seen. We ran out of hackathon before turning this into a full method, and it does nothing across architectures, but we think it is the most promising thing we found.
+
+TODO: gradient-probe result (naming directions without any labeled student).
 
 ## Asking the students who they are
 

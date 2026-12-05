@@ -26,6 +26,7 @@ from mg.probe_scoring import post  # noqa: E402
 S = json.load(open(os.path.join(ROOT, "students.json")))
 T = ["large", "beam", "inkling", "muse", "ergo", "maverick", "large3", "llama405", "nemotron"]
 C = ["reasoning", "math", "IF", "agentic"]
+PEER_REF = os.environ.get("PEER_REF", "1") == "1"
 
 
 def load_scores(d):
@@ -67,6 +68,7 @@ def compute_did(scores, base_scores):
         f = S[sid]["family"]
         peers = [p for p in fam[f] if p != sid]
         ctrl = [p for p in peers if is_control(p)]
+        labeled = [p for p in peers if S[p].get("token_truth") and not is_control(p)]
         if ctrl:
             refs = [M[p] for p in ctrl]; mode[sid] = "ctrl"
         elif f in B:
@@ -80,6 +82,13 @@ def compute_did(scores, base_scores):
             for t, v in o.items():
                 rv = [r[t] for r in rr if t in r]
                 ref = (st.median(rv) if mode[sid] == "median" else st.mean(rv)) if rv else 0.0
+                if PEER_REF and labeled:
+                    # labeled distilled peers NOT distilled from t (in any capability): their
+                    # own(c,t) estimates the generic "distilled at all" shift for teacher t
+                    pr = [own_row(M[p], c)[t] for p in labeled
+                          if not any(S[p]["token_truth"][cc][t] for cc in C) and t in own_row(M[p], c)]
+                    if pr:
+                        ref = st.mean(pr); mode[sid] = mode[sid].split("+")[0] + "+peer"
                 did[sid][(c, t)] = v - ref
     return did, mode
 

@@ -1,6 +1,7 @@
 # Notes from Celene's side (read before changing submissions)
 
-- `NOTES_FROM_CELENE/FOR_VIOLET_3.md` — READ FIRST (23:00 UTC). Maverick should be dropped on 12 named private Gemma-12B students; corrects item 3a of FOR_VIOLET_2.
+- `NOTES_FROM_CELENE/FOR_VIOLET_ISO.md` — isolation-track (no reference models) entry: ready candidate file, rules, what is legal, how to submit safely.
+- `NOTES_FROM_CELENE/FOR_VIOLET_3.md` — (23:00 UTC) Maverick should be dropped on 12 named private Gemma-12B students; corrects item 3a of FOR_VIOLET_2.
 - `NOTES_FROM_CELENE/FOR_VIOLET_2.md` — Weight-delta residuals are additive; retracts the trio cap for the 378bfb1c cluster; suggested v7 changes.
 - `NOTES_FROM_CELENE/FOR_VIOLET.md` — older note on candidate 4 (its trio cap is partly retracted; do not submit submission4.json as is).
 - `NOTES_FROM_CELENE/WORKBOARD.md` — every thread, status, file paths, scorer facts, dead ends.

@@ -6,7 +6,7 @@ Team members: Celene Nightingale, Violet, Narmeen[^agents]
 
 We were handed 43 student models and asked a simple question: who taught them? Each student is a fine-tune of an open base model (Gemma 4, gpt-oss-20b, Apertus, Llama 70B), distilled from some subset of nine teachers across four capabilities (reasoning, math, instruction-following, agentic). Nine students come with answer keys. The other 34 don't.
 
-Our first plan was the obvious one: a student distilled on a teacher's outputs should find that teacher's outputs unsurprising, so just measure likelihood. That plan mostly didn't work, and the rest of this writeup is the story of what did.
+The obvious starting point is likelihood: a student distilled on a teacher's outputs should find that teacher's outputs unsurprising. That gets you part of the way. The rest of this writeup is about where it runs out, and what we used instead.
 
 ## What does the scorer actually want?
 
@@ -19,17 +19,13 @@ Some consequences that shaped everything after:
 *   Token amounts are worth very little unless you're confident, so we mostly left them alone.
 *   An undistilled control scores 100 for an empty row. Free points, if you can tell which students are controls.[^controls]
 
-## Likelihood, attempt one
+## Likelihood: score the thinking, not the answer
 
-We sampled every teacher on 240 prompts (60 per capability, from GSM8K, MATH-500, BIG-Bench Hard, IFEval, and glaive function-calling) and scored every teacher response under every student.
+We sampled every teacher on 240 prompts (60 per capability, from GSM8K, MATH-500, BIG-Bench Hard, IFEval, and glaive function-calling) and scored the teachers' text under every student.
 
-This was disappointing! Every fine-tuned student gets about 0.5 to 1 nat better at *every* teacher's responses compared to its base model. Whatever distillation teaches, most of it is "sound like a modern assistant", and that is shared across all nine teachers. Leave-one-out Brier with this signal was 0.0848, against 0.0833 for just guessing the public base rates. So, slightly worse than nothing.
+The measurement is a difference-in-differences. For each student we subtract its own average across teachers (some students are just better at everything), then subtract the same quantity for a reference model from the same family. What's left is: how much more does *this* student like *this* teacher than its siblings do?
 
-## Likelihood, attempt two: score the thinking, not the answer
-
-Most of the teachers emit reasoning traces, and the students were distilled on those traces. Final answers to a math question look alike no matter who wrote them. The *thinking* is where teachers have a recognisable voice.
-
-So we scored the first 512 tokens of each teacher's reasoning trace instead of its answer.[^notrace] For each student we subtract its own average across teachers (some students are just better at everything), then subtract the same quantity for a reference model from the same family. That's a difference-in-differences: how much more does *this* student like *this* teacher than its siblings do?
+The one choice that mattered here is *which* text to score. Most of the teachers emit reasoning traces, and the students were distilled on those traces. Final answers to a math question look alike no matter who wrote them, and scoring them added nothing in any of our hold-out checks. The *thinking* is where teachers have a recognisable voice. So we score the first 512 tokens of each teacher's reasoning trace.[^notrace]
 
 On the nine public students, this ranks true teachers above false ones with an AUC of 0.96. On its own it scored 68.7 public and 59.6 private.
 

@@ -146,3 +146,14 @@ calls in Celene's submission 2 are suspect for the same reason.
 llama405 is removed as a teacher (not served on OpenRouter). Submitting llama405 guesses is
 harmless, they are ignored. Effective teacher set is 8. Any evidence budget spent on llama405
 (v6 has it at 1.0 for the Apertus students 62760775 and 9bce30de) is wasted but costs nothing.
+
+### Candidate 4 (Celene, 21:10 UTC) = v6 + three rules, file `celene/data/submission4.json`, code `celene/mg/build4.py`
+Only private rows change (keyed public rows left exact), so the public dry run cannot validate it
+(81.27 both ways on the no-keys variant). Changes:
+- identity nudge on argmax cell: 7bb2dbb1, fa705e29, 3ebcc2a7 (Mistral -> large/large3), a39835e0 (inkling 0.85 in IF)
+- trio cap (max two teachers >0.7 per row unless weight-delta w>=0.6 or identity corroborates):
+  beam -> 0.5 on 5ba3ff6b, c7d39256, 536a635e, 81ae97f2, 9c7723b2 (inkling+ergo kept; think view calls these ergo);
+  9e85d3ec: inkling, nemotron, muse -> 0.5 (beam+large kept; trace DiD and think view both say beam);
+  de732cc1: muse -> 0.5
+- think view: d1372712 ergo >= 0.6 in all caps (no trace scores, weak weight match; think view ergo 0.93)
+Violet: diff against v6 with `python3 -c` or take the rules into v7; either is fine.

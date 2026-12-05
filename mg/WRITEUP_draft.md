@@ -73,6 +73,9 @@ difference-in-differences and calibrate it to probabilities on the nine labeled 
    would lift the private mean; 52.9 implies ~no private controls and fewer teachers per
    student than the public nine). Not used for tuning.
 
+2. 2026-12-05 20:07 UTC — trace-evidence teacher-wide probabilities (per-family references,
+   peer correction, logistic fit floor .15 cap .9). Public 68.71 / private 59.57.
+
 ## Results (fill in)
 
 - LOSO calibration on public students: …

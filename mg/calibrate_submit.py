@@ -69,7 +69,13 @@ def compute_did(scores, base_scores):
         peers = [p for p in fam[f] if p != sid]
         ctrl = [p for p in peers if is_control(p)]
         labeled = [p for p in peers if S[p].get("token_truth") and not is_control(p)]
-        if ctrl:
+        force = os.environ.get("REF_MODE")  # ctrl | median | base | (unset = auto) | per-family via FAMILY_REF
+        fam_ref = json.loads(os.environ.get("FAMILY_REF", "{}"))
+        if f in fam_ref:
+            force = fam_ref[f]
+        if force == "median" and peers:
+            refs = [M[p] for p in peers]; mode[sid] = "median"
+        elif ctrl and force in (None, "", "ctrl", "auto"):
             refs = [M[p] for p in ctrl]; mode[sid] = "ctrl"
         elif f in B:
             refs = [B[f]]; mode[sid] = "base"

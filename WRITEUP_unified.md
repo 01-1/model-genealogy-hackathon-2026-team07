@@ -112,6 +112,35 @@ It turns out all three are very recent open-weight releases from new entrants (I
 
 We don't have a fix. What we have is damage control: when the evidence can't split a pair, split the probability instead of betting, and don't let more than two teachers in a row run above 0.7 unless a weight-delta match or an identity claim backs the third.
 
+## What survives without any reference model?
+
+Partway through the day the organizers added a track for methods that treat each student "as an unknown model bestowed upon you by aliens": no base model, no comparing students to each other, no weight diffing. Most of what scored well for us dies under that rule. Weight deltas need the base. The copies need labeled siblings. Even our likelihood signal leaned on sibling students as the control.
+
+The rule does allow one kind of reference: a public model with a different architecture, unrelated to the student. That happens to be exactly the "control student" a difference of differences needs. So our isolation entry is:
+
+*   **Control students:** Qwen2.5-7B and Phi-4. We picked them for being generic and unrelated, before looking at any results, and they share an architecture with none of the students.
+*   **Control teachers:** the null teachers.
+*   **Signals, per student:** how much more this student likes each teacher's reasoning traces than the control students do; what it says when asked what model it is; and the think-block classifier.
+*   **Calibration:** four numbers fitted on the public students, leave-one-out, with a flat prior (no per-teacher base rates). This is the one place the public answer keys enter, and we flag it for the judges.
+
+This scores **67.4** on the public students, held out. For comparison, a flat guess scores 62 and our full reference-using method 86.7.
+
+It is much weaker, and the reason is instructive. With siblings as the control, the generic "learned to like terse reasoning traces" shift cancels. With an unrelated model as the control, it doesn't, and every student looks like it was taught by Beam and Inkling.
+
+We tried to cancel it honestly. We fine-tuned the public reference model on each teacher's text in turn (small adapters, a few minutes each) and measured how much its liking for *every* teacher's text moved. The resulting table is the generic shift, measured on a model that has nothing to do with any student:
+
+| Fine-tune Qwen on | Gain on own text | Gain on Beam | Gain on Inkling | Gain on DeepSeek (a null) |
+| --- | --- | --- | --- | --- |
+| Ergo | +0.64 | +0.25 | +0.45 | +0.43 |
+| Muse | +0.90 | +0.27 | +0.45 | +0.53 |
+| Beam | +0.66 | (self) | +0.51 | +0.81 |
+| Large | +0.02 | +0.43 | +0.40 | +0.71 |
+| DeepSeek | (self) | +0.51 | +0.52 | +1.66 |
+
+Train on anything, and you come to like Beam, Inkling, and DeepSeek. Unmixing each student's shift against this table helps: the top-ranked teacher is a true one for 5 of 7 public students, up from 1 or 2, and ranking within a student improves from 0.62 to 0.71. But it also breaks some students, and once identity claims are in the mix it nets out even, so the submitted entry uses the table for one thing only. A student whose shift the table can't explain at all is probably not distilled, and gets an empty row. That catches both public controls.
+
+TODO: submission reference for this track.
+
 ## Putting it together
 
 The submitted forecast (`method/forecast_v6.py`) starts from the public base rates, mixes in the weight-delta copies, zeroes the controls, and then nudges each probability by the reasoning-trace likelihood, with the strength of the nudge fitted by leave-one-student-out on the public set. `method/best_value.py` turns the resulting beliefs into the JSON values that minimise expected loss under the reverse-engineered scoring rule.

@@ -35,3 +35,16 @@ isolation-legal), STANCES_REPORT.md (agreement on contested philosophy questions
 ## Third confirmation of the maverick split (main track)
 Grading probe (celene/mg/pref_fav.py): Gemma-12B students with maverick grade maverick's answers higher than those
 without (AUC 0.92, p 0.003, 7 vs 12). Same split as style votes and same-prompt similarity.
+
+## Added 00:00 UTC: forced thinking (agent forced-think; celene/data/forced/, scripts celene/mg/forced_gen.py, forced_score.py)
+Interim on 6 public distilled students (36 cells, 6 trace teachers):
+- Variant N = open the thought channel (seed "Let me" for Gemma), greedy 160 tokens, 7-way trace classifier on the continuation.
+  Teacher-level AUC: raw 0.56; minus family control 0.73; minus PUBLIC references (Qwen, Phi-4) 0.74 -> isolation-legal,
+  and the first signal where the public reference is as good as the family control. Finds large (first for 5/6, correct for 5)
+  and beam (second for both gptoss); never ergo or muse. Nemotron is the classifier's sink class, so always subtract a control.
+- Variant T = prefill the first sentence of teacher T's real trace (the organizers' trick): NOT teacher-specific. Null-teacher
+  openers give the same double difference as real teachers (TF-IDF +0.046 vs +0.037). Detects "trained on traces", not whose.
+  (Narmeen is running a prefill experiment too; worth comparing.)
+- Distilled-or-not test, isolation-legal: with an EMPTY thought channel the gemma4-M control closes it (0/60) and both public
+  distilled gemma4-M students keep thinking (60/60). Does not hold for gemma4-L (all three close).
+Private Gemma-12B is running; scores land in celene/data/forced/scores.json.

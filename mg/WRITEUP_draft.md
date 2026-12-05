@@ -123,3 +123,49 @@ Applied to student generations (`~/work/stylo/gens`, 32 students): every student
 control gets the same maverick/llama405/large3 profile; subtracting the per-family mean does not recover
 teachers. Response style is governed by the base family, not the distillation teacher. Not used in any submission.
 Code `mg/teacher_clf.py`, report `data/teacher_clf_report.json`.
+
+## Session log, 2026-12-05 20:30–21:10 UTC
+
+### Official submissions (team)
+| UTC | who | public | private | contents |
+|---|---|---|---|---|
+| 19:31 | Celene | 62.23 | 52.90 | flat 0.3 prior |
+| 20:07 | Celene | 68.71 | 59.57 | trace DiD, teacher-wide |
+| 20:38 | Violet | 100.00 (keys) | 69.72 | v6: weight-delta copies + public-key base rates + trace-likelihood nudge (strength 4.0) |
+
+Violet's weight-delta rule: delta from base per student; private deltas collinear with a public
+student's delta (cos 0.97–0.99) inherit that key at weight 0.4–0.9; bit-identical weights = control.
+Her nudge reads our trace scores (`data/scores_reasoning`). Private +10 over #2 validates the copies.
+
+### Null teachers (the "none" comparison)
+Eight closed-weight nulls on the same 240 prompts (haiku-5.5, deepseek-v4.1-flash, gemini-3.5-flash-lite,
+claude-sonnet-5.5, gemini-3.7-flash, nova-2-lite, gpt-4.1-mini, command-a-plus; traces present for
+deepseek, cohere, gemini-3.7, sonnet partially). Scored under students like teachers.
+Result: with the family CONTROL as reference, deepseek lands at -0.4 to -1.0 on every Gemma-12B student,
+indistinguishable from beam/inkling: generic "learned to like reasoning traces" shift. With the family
+MEDIAN as reference every null sits within ~0.1 of zero and real teachers separate into clusters
+(ergo: 536a635e, db5bb7db, e1242b3c, fa705e29; inkling: c6777ca8; muse/large: 3ebcc2a7, 5ca812ab, b38a459a,
+matching public d0f25bd6). Conclusion: median references only; control-referenced calls are inflated.
+
+### Think-block classifier (positive where think blocks exist)
+Trace-view TF-IDF LR, 6 teachers + "other" from 4 null traces, CV 0.856, applied to students' think blocks
+(`mg/think_clf.py`). GPT-OSS/Apertus students think on every prompt; Gemma students almost never.
+Labeled gptoss 5ea7dcfd/397bf05a (beam, ergo, large): large on top, +0.38 over base; "other" 0.225 (base)
+vs 0.055 (distilled). Private: 9e85d3ec beam 0.70 (trace DiD agrees), d1372712 ergo 0.93, Apertus large 0.6.
+The response-view classifier (final answers) was at chance: base-family style dominates answers, not thoughts.
+
+### The beam/inkling/ergo trio
+Shortest think traces of all teachers (median 900–1200 chars; others 2000–7400), all three are 2026
+sparse-MoE releases (Inkling, Thinking Machines, Jul 15; Beam, Reflection AI, Oct 16; Ergo 1.0, Amazon, Dec 1).
+Shared terse dialect: a student distilled from one drifts toward all three in likelihood. Ergo separates on
+traces (F1 0.98); beam vs inkling is the real ambiguity. Scorer math favours 0.5/0.5 on an unresolved pair
+(~10 expected on the row) over a confident coin flip (~6).
+
+### Candidate 4 (`mg/build4.py`, not submitted)
+v6 + identity nudge on argmax cell + trio cap (max two teachers >0.7 per private row unless weight delta
+w>=0.6 or identity corroborates) + d1372712 ergo>=0.6. Twelve private rows change; public unchanged by
+construction. Handed to Violet via NOTES_FROM_CELENE/ and AGENTS.md/CLAUDE.md in the repo.
+
+### Organizer notes
+Capabilities: agentic = teachers run in environments, distilled from traces; reasoning/math/IF = dataset focus.
+llama405 removed as a teacher (ignored in scoring). Weights-only = no training metadata shipped.

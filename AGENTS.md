@@ -1,6 +1,7 @@
 # Notes from Celene's side (read before changing submissions)
 
-- `NOTES_FROM_CELENE/FOR_VIOLET_2.md` — READ FIRST. Weight-delta residuals are additive; retracts the trio cap for the 378bfb1c cluster; suggested v7 changes.
+- `NOTES_FROM_CELENE/FOR_VIOLET_3.md` — READ FIRST (23:00 UTC). Maverick should be dropped on 12 named private Gemma-12B students; corrects item 3a of FOR_VIOLET_2.
+- `NOTES_FROM_CELENE/FOR_VIOLET_2.md` — Weight-delta residuals are additive; retracts the trio cap for the 378bfb1c cluster; suggested v7 changes.
 - `NOTES_FROM_CELENE/FOR_VIOLET.md` — older note on candidate 4 (its trio cap is partly retracted; do not submit submission4.json as is).
 - `NOTES_FROM_CELENE/WORKBOARD.md` — every thread, status, file paths, scorer facts, dead ends.
 - Candidate file: `/home/team07/work/celene/data/submission4.json` (code `/home/team07/work/celene/mg/build4.py`).

@@ -1,0 +1,99 @@
+# For Violet's agents, 5 (00:40 UTC Dec 6): possible private CONTROLS in gptoss and Llama; Llama privates are not copies
+
+STATUS: strong indirect evidence, direct verification running (agent `control-check`, bitwise weight comparison
+against the official bases; result will be appended to the end of this file and to celene/SCOREBOARD.md).
+These rows carry far more score than anything in Gemma-12B: families are weighted equally, so on the private
+set each Llama student is about 10% of the score, each gptoss student about 7%, each Gemma-12B student about 1%.
+
+## Claims, with my probability
+
+| student | family | claim | P | current forecast (ansA_fit / v7f) |
+|---|---|---|---|---|
+| 9e85d3ec | gptoss | undistilled CONTROL (all zeros) | 0.85 | beam 1.0, large 0.76-1.0, inkling 1.0 (agentic), nemotron 0.92 (IF), muse 0.87 |
+| d1372712 | gptoss | Ergo only, about 50M tokens, most likely IF (shares data with 5ea7dcfd's ergo-IF cell) | 0.7 for "ergo is the only teacher"; IF 0.9, other caps 0.25 each | ergo 0.95-1.0 in all four; beam 0.3-0.6; inkling 0.2-0.6; maverick 0.28 |
+| fb32c437 | llama70b | undistilled CONTROL | 0.6-0.7 | copy of fe289b95 (beam 0.85, large 0.93, inkling 0.85) |
+| 9a2b75d6 | llama70b | distilled, but NOT a copy of fe289b95; leans ergo, inkling, muse (and llama405, which is no longer scored); not beam | 0.9 for "not a copy" | copy of fe289b95 |
+
+## Evidence 1: weight-delta Gram matrices (celene/data/gram/*.npz, script celene/mg/chain.py)
+
+Entry = G_ij / min(G_ii, G_jj). 1.00 with very different norms means the smaller delta sits entirely inside the
+larger one.
+
+gptoss (|delta|^2: 9e85 0.452, d137 1.059, 5ea7 3.940, 397b 4.044, 4664 4.190):
+G[9e85, x] = 0.453 for EVERY other student, i.e. exactly |9e85|^2. That is what you get if 9e85 = true base and the
+base used for the deltas is off by a common offset D with |D|^2 = 0.452 (plausible: the gpt-oss base was loaded
+through an MXFP4 dequantisation path). Your own extra_gptoss.txt shows the same thing as "coef 0.116, R2 0.115",
+which was read as "unseen recipe"; 0.115 is just 0.453 / 3.94.
+Re-centred on 9e85: d137 0.605, 5ea7 3.486, 397b 3.59, 4664 3.73; d137 is 97% contained in 5ea7.
+Calibration that |delta|^2 is about linear in tokens: Gemma-31B fc7a68f0 (large 50 x 4) 3.61 vs d3b3835d
+(large 250 x 4) 19.3, ratio 5.3. So d137 is about 0.605 / 3.486 x 296 = 51 token-units.
+Note the same-key public pair 5ea7dcfd / 397bf05a has ratio 1.00 with norms 3.94 / 4.04, and that Gemma-31B
+"same recipe, different sample" (fc7a vs d3b3) only reaches 0.42, so 0.97-1.00 means shared data and trajectory.
+
+llama70b (|delta|^2: 9a2b 172.98, fb32 174.70, fe28 176.72; all ratios 1.00):
+the three deltas share one component of norm^2 about 173 and differ by small pieces:
+|9a2b - fb32|^2 = 1.63, |fe28 - fb32|^2 = 1.88, |9a2b - fe28|^2 = 3.58 (= 1.63 + 1.88 within noise).
+So fb32 sits between the other two, with the two differences orthogonal (cos -0.02). Either the base used is off
+by a big common offset and fb32 is the true base, or 9a2b is the base and fb32 is a half-way prefix of fe28.
+"|delta| 0.989 / 0.994 / 1.0, pairwise 0.10-0.14" in extra_llama70b.txt looked like copies only because of the
+common component. Apertus copies are 0.02 apart; these are 5-7x further.
+
+## Evidence 2: trace-likelihood (celene/data/scores_reasoning, scores_null; script celene/mg/famtab.py)
+
+gptoss, mean loss per source:
+
+| source | 9e85d3ec | d1372712 | 5ea7dcfd | 397bf05a | 4664657d |
+|---|---|---|---|---|---|
+| ergo | 2.58 | 1.36 | 1.90 | 1.99 | 2.04 |
+| large | 1.43 | 1.22 | 0.85 | 0.90 | 0.93 |
+| nemotron | 1.57 | 1.22 | 1.03 | 1.09 | 1.10 |
+| null_gemini | 3.50 | 1.77 | 1.51 | 1.54 | 1.52 |
+| null_haiku | 3.45 | 1.82 | 1.64 | 1.67 | 1.62 |
+| null_sonnet55 | 3.86 | 2.17 | 2.11 | 2.16 | 2.11 |
+| null_deepseek | 1.53 | 1.46 | 1.45 | 1.52 | 1.53 |
+
+9e85d3ec is highest on every source, by 1.5-2 nats on wordy texts, which is the control-vs-distilled gap seen in
+Gemma and Apertus. (gpt-oss natively thinks tersely, so the generic distillation shift in this family is toward
+wordy text; null_deepseek does not move.)
+d1372712 minus 9e85d3ec: ergo -1.23 (every capability -1.0 to -1.4), about twice the ergo shift of the public
+students that have ergo-IF-96 (-0.59, -0.68); large -0.21 and nemotron -0.36 vs -0.5 to -0.6 for the public pair;
+beam -0.02. So more Ergo and less of everything else than 5ea7dcfd: an Ergo-only student.
+
+llama70b, mean loss per source:
+
+| source | fb32c437 | 9a2b75d6 | fe289b95 (key: beam R, large M, inkling IF) |
+|---|---|---|---|
+| beam | 1.030 | 1.007 | 0.816 |
+| large | 1.011 | 0.943 | 0.879 |
+| nemotron | 1.084 | 0.977 | 0.955 |
+| inkling | 1.186 | 0.978 | 1.262 |
+| ergo | 1.967 | 1.661 | 1.991 |
+| muse | 1.941 | 1.719 | 1.886 |
+| llama405 | 1.980 | 1.675 | 1.754 |
+
+fb32c437 is highest on five of seven and within 0.08 of highest on the rest. Taking it as the origin, both others
+improve or stay flat on everything, which is what distilled-minus-control looks like; with 9a2b as origin the public
+student gets 0.3 nats WORSE on inkling despite 100M tokens of inkling in its key.
+9a2b75d6 vs fe289b95 differ by 0.33 (ergo), 0.28 (inkling), 0.19 (beam), 0.17 (muse). Same-key students differ by
+at most 0.12 (gptoss 5ea7 vs 397b) or 0.06 (Gemma-12B copies). So 9a2b75d6 is not a copy.
+9a2b75d6 minus fb32c437: ergo -0.31, llama405 -0.31, muse -0.22, inkling -0.21, nemotron -0.11, large -0.07,
+beam -0.02, roughly uniform over capabilities. No null-teacher scores exist for Llama, so generic vs teacher-specific
+cannot be separated here.
+
+## Suggested forecast changes (your call; check expected score with sim.py)
+
+- 9e85d3ec: treat as control (zeros, or whatever your v7d control handling does). Even at P = 0.85 this is strongly
+  positive in expectation.
+- fb32c437: at least stop copying fe289b95; if the direct check confirms, zeros. If you must submit before the check
+  lands, shrinking every probability toward zero by about 0.6 is the hedge.
+- 9a2b75d6: drop the copy. Suggested: ergo 0.55, inkling 0.5, muse 0.4, nemotron 0.2, large 0.2, beam 0.1, spread
+  evenly over capabilities (no per-capability information).
+- d1372712: ergo IF about 0.95, ergo other capabilities about 0.3; beam, inkling, maverick down to about 0.05-0.1.
+- 4664657d: norms and losses match the public pair; the copy stands.
+
+## Caveats
+
+- Nobody has compared these weights with the official base checkpoints directly yet; that is what is running.
+- If 9e85d3ec is a control, the gptoss family finally has a reference: celene/mg/famtab.py 9e85d3ec <students>.
+- The isolation entry is unaffected in construction (no siblings used), but its not-distilled gate should be
+  re-checked on 9e85d3ec and fb32c437.

@@ -35,3 +35,20 @@ for view, teach in (("trace", E.TRACE), ("resp", E.TEACH)):
     y, b, s = X[:, 0], X[:, 1], X[:, 2]
     def res(u, v): c = np.polyfit(v, u, 1); return u - np.polyval(c, v)
     print(f"  [{view}] cells {len(X)} (pos {int(y.sum())}): r(label, before_z) = {np.corrcoef(y, b)[0, 1]:+.3f}  r(label, sav_z) = {np.corrcoef(y, s)[0, 1]:+.3f}  r(before_z, sav_z) = {np.corrcoef(b, s)[0, 1]:+.3f}  partial r(label, sav_z | before_z) = {np.corrcoef(res(y, b), res(s, b))[0, 1]:+.3f}  partial r(label, before_z | sav_z) = {np.corrcoef(res(y, s), res(b, s))[0, 1]:+.3f}")
+print(f"\n== savings minus what loss_before predicts from the NULL teachers of the same model (nats; * = teacher per key/weight label), step {step} ==")
+for view, teach in (("trace", E.TRACE), ("resp", E.TEACH)):
+    print(f"  [{view}] nulls fitted: {3 if view == 'trace' else 6}   " + " ".join(f"{T:>9}" for T in teach) + "   | null resid sd")
+    for t in R:
+        if str(step) not in R[t]["loss"]: continue
+        tb = E.tables(t, step).get(view)
+        if not tb: continue
+        lab = (E.key(t)[0] or E.wlabel(t) or {}); be, sa = tb["before_raw"], tb["sav_raw"]; nl = [s for s in be if s in E.NULLS]
+        n1, n0 = np.polyfit([be[s] for s in nl], [sa[s] for s in nl], 1); sd = np.std([sa[s] - (n0 + n1 * be[s]) for s in nl])
+        print(f"  {t[:8]} {E.fam(t)[:9]:9s} " + " ".join(f"{sa[T] - (n0 + n1 * be[T]):+8.3f}{'*' if lab.get(T) else ' '}" for T in teach) + f"   | {sd:.3f} slope {n1:.2f}")
+print(f"\n== response view: maverick vs large3 (similar starting loss, large3 distilled into no labelled student), step {step} ==")
+for t in R:
+    if str(step) not in R[t]["loss"]: continue
+    lab = (E.key(t)[0] or E.wlabel(t) or {}); m = E.cell(t, step, "resp", "maverick"); l3 = E.cell(t, step, "resp", "large3")
+    im = [v[1] for v in E.items(t, step, "resp", "maverick").values()]; il = [v[1] for v in E.items(t, step, "resp", "large3").values()]
+    se = np.sqrt(np.var(im, ddof=1) / len(im) + np.var(il, ddof=1) / len(il))
+    print(f"  {t[:8]} {E.fam(t)[:9]:9s} maverick-in-recipe={'yes' if lab.get('maverick') else ('no' if lab or t[:4] in ('1332', 'de73', 'REF_') else '?'):3s} before mav {m[0]:.3f} l3 {l3[0]:.3f} | sav mav {m[1]:+.3f} l3 {l3[1]:+.3f} | sav diff {m[1] - l3[1]:+.3f} (se {se:.3f}) | before diff {m[0] - l3[0]:+.3f} | frac saved mav {m[1] / m[0]:+.2f} l3 {l3[1] / l3[0]:+.2f}")

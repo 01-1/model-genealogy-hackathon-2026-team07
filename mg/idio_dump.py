@@ -5,8 +5,10 @@ import json, glob, os, sys, time, argparse, numpy as np, torch
 from transformers import AutoTokenizer, AutoModelForCausalLM
 ap = argparse.ArgumentParser(); ap.add_argument("repo"); ap.add_argument("out")
 ap.add_argument("--sets", default="trace"); ap.add_argument("--part", default="0"); ap.add_argument("--max", type=int, default=512); ap.add_argument("--bs", type=int, default=4)
-ap.add_argument("--need", type=float, default=42); ap.add_argument("--fam", default="x"); ap.add_argument("--wait", type=float, default=300)
+ap.add_argument("--need", type=float, default=42); ap.add_argument("--fam", default="x"); ap.add_argument("--wait", type=float, default=300); ap.add_argument("--split-after", type=float, default=40)
 a = ap.parse_args()
+try: a.bs = int(json.load(open(os.path.expanduser("~/work/celene/data/idio/need.json"))).get("bs", a.bs))
+except Exception: pass
 if "/" in a.repo and not a.repo.startswith("/"):
     _g = glob.glob(f"/var/cache/genealogy-hackathon/hub/models--{a.repo.replace('/', '--')}/snapshots/*/")
     if _g: a.repo = _g[0]
@@ -34,27 +36,58 @@ def need_gb():
 def free():
     o = subprocess.run("nvidia-smi --query-gpu=index,memory.free --format=csv,noheader,nounits", shell=True, capture_output=True, text=True).stdout
     return {int(l.split(",")[0]): int(l.split(",")[1]) / 1024 for l in o.strip().splitlines()}
-dev = None; tw = time.time(); lock = None
+dev = None; tw = time.time(); locks = []
+size_gb = sum(p.numel() * p.element_size() for p in model.parameters()) / 2 ** 30; print("weights GB", round(size_gb, 1), flush=True)
+def live_locks():
+    n = 0
+    for f in glob.glob(LK + "gpu*"):
+        try:
+            if os.path.exists("/proc/" + open(f).read().strip()): n += 1
+            else: os.remove(f)                                  # stale lock
+        except Exception: pass
+    return n
+def try_lock(g):
+    try: fd = os.open(f"{LK}gpu{g}", os.O_CREAT | os.O_EXCL | os.O_WRONLY); os.write(fd, str(os.getpid()).encode()); os.close(fd); locks.append(f"{LK}gpu{g}"); return True
+    except FileExistsError: return False
+def unlock_all():
+    for l in locks:
+        try: os.remove(l)
+        except Exception: pass
+    locks.clear()
 while dev is None:
     if time.time() - tw > a.wait or os.path.exists(W + "celene/data/idio/STOP"): print("no gpu with enough free memory, giving up", flush=True); sys.exit(3)
-    for g, m in sorted(free().items(), key=lambda kv: -kv[1]):
-        if m < need_gb(): break
-        try:
-            if not os.path.exists("/proc/" + open(f"{LK}gpu{g}").read().strip()): os.remove(f"{LK}gpu{g}")      # stale lock
-        except Exception: pass
-        try: fd = os.open(f"{LK}gpu{g}", os.O_CREAT | os.O_EXCL | os.O_WRONLY); os.write(fd, str(os.getpid()).encode()); os.close(fd)
-        except FileExistsError: continue
-        lock = f"{LK}gpu{g}"
+    nl = live_locks(); fr = sorted(free().items(), key=lambda kv: -kv[1])
+    for g, m in fr:
+        if m < need_gb() or nl >= 3: break
+        if not try_lock(g): continue
         try:
             model = model.to(f"cuda:{g}"); dev = f"cuda:{g}"; print("claimed gpu", g, "free", round(m), "need", need_gb(), flush=True); break
         except (torch.OutOfMemoryError, RuntimeError):
-            model = model.cpu(); torch.cuda.empty_cache(); os.remove(lock); lock = None; print("oom on move, gpu", g, flush=True)
-    else: pass
+            model = model.cpu(); torch.cuda.empty_cache(); unlock_all(); print("oom on move, gpu", g, flush=True)
+    if dev is None and time.time() - tw > a.split_after:
+        # no single card fits: split the layers over 2-3 cards (accelerate), still at most 3 of my cards in total
+        cand = [(g, m) for g, m in fr if m >= 12 and not os.path.exists(f"{LK}gpu{g}")]
+        for k in (2, 3):
+            pick = cand[:k]
+            if len(pick) == k and nl + k <= 3 and sum(m - 3 for _, m in pick) - 2 >= size_gb * 1.02:
+                if not all(try_lock(g) for g, _ in pick): unlock_all(); break
+                from accelerate import dispatch_model, infer_auto_device_map
+                from accelerate.hooks import remove_hook_from_module
+                mm = {g: f"{int(m - 3 - (2 if n == k - 1 else 0))}GiB" for n, (g, m) in enumerate(pick)}
+                try:
+                    dm = infer_auto_device_map(model, max_memory=mm, no_split_module_classes=list(getattr(model, "_no_split_modules", None) or []), dtype=torch.bfloat16)
+                    if any(v in ("cpu", "disk") for v in dm.values()): raise RuntimeError("does not fit: " + str(mm))
+                    model = dispatch_model(model, device_map=dm); dev = model.get_input_embeddings().weight.device
+                    print("claimed split", mm, "weights", round(size_gb), flush=True)
+                except (torch.OutOfMemoryError, RuntimeError, ValueError) as e:
+                    print("split failed", repr(e)[:200], flush=True)
+                    try: remove_hook_from_module(model, recurse=True)
+                    except Exception: pass
+                    model = model.cpu(); torch.cuda.empty_cache(); unlock_all()
+                break
     if dev is None: time.sleep(4)
-import atexit; atexit.register(lambda: os.path.exists(lock) and os.remove(lock))
-def _unlock():
-    try: os.remove(lock)
-    except Exception: pass
+import atexit; atexit.register(unlock_all)
+_unlock = unlock_all
 print("loaded", a.repo, round(time.time() - t0), "s", flush=True)
 pad = tok.pad_token_id if tok.pad_token_id is not None else (tok.eos_token_id or 0)
 def offsets(text):
@@ -98,7 +131,7 @@ for sname in a.sets.split(","):
             for j, x in enumerate(batch):
                 lp, lr = len(x[3]), len(x[4])
                 lg = logits[j, lp - 1: lp + lr - 1].float()
-                res[bi[j]] = torch.nn.functional.cross_entropy(lg, torch.tensor(x[4]).to(dev), reduction="none").cpu().numpy()
+                res[bi[j]] = torch.nn.functional.cross_entropy(lg, torch.tensor(x[4]).to(lg.device), reduction="none").cpu().numpy()
             del logits
     loss = np.concatenate(res).astype(np.float16)
     st = np.concatenate([np.array([o[0] for o in x[5]]) for x in items]).clip(0, 65535).astype(np.uint16)

@@ -10,7 +10,7 @@ ap = argparse.ArgumentParser(); ap.add_argument("repo"); ap.add_argument("out")
 ap.add_argument("--dirs", default="/home/team07/work/celene/data/matchednull/null_out")
 ap.add_argument("--max-resp", type=int, default=512); ap.add_argument("--bs", type=int, default=2)
 ap.add_argument("--need", type=float, default=42); ap.add_argument("--wait", type=float, default=1800)
-ap.add_argument("--only", default="")
+ap.add_argument("--only", default=""); ap.add_argument("--per-cap", type=int, default=10**6); ap.add_argument("--split-after", type=float, default=1e9); ap.add_argument("--margin", type=float, default=5.0)
 a = ap.parse_args()
 if "/" in a.repo and not a.repo.startswith("/"):
     _g = glob.glob(f"/var/cache/genealogy-hackathon/hub/models--{a.repo.replace('/', '--')}/snapshots/*/")
@@ -25,7 +25,7 @@ for d in a.dirs.split(","):
         if a.only and t not in a.only.split(","): continue
         for l in open(f):
             r = json.loads(l); resp = r.get("reasoning") or ""
-            if not resp.strip(): continue
+            if not resp.strip() or r["i"] >= a.per_cap: continue
             msgs = ([{"role": "system", "content": r["prompt"]["system"]}] if r["prompt"].get("system") else []) + [{"role": "user", "content": r["prompt"]["user"]}]
             try: p = tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
             except Exception: p = f"Question: {r['prompt']['user']}\nAnswer: "
@@ -48,7 +48,7 @@ def maxgpu():
     try: return int(open(W + "MAXGPU").read().strip())
     except Exception: return 2
 def need_gb():
-    try: return float(json.load(open(W + "need.json")).get(os.path.basename(a.out)[:4], a.need))
+    try: return float(json.load(open(W + "need.json")).get(os.path.basename(a.out)[:8], a.need))
     except Exception: return a.need
 def free():
     o = subprocess.run("nvidia-smi --query-gpu=index,memory.free --format=csv,noheader,nounits", shell=True, capture_output=True, text=True).stdout
@@ -74,6 +74,29 @@ while dev is None:
                 model = model.to(f"cuda:{g}"); dev = f"cuda:{g}"; print("claimed gpu", g, "free", round(m), "need", need_gb(), flush=True); break
             except (torch.OutOfMemoryError, RuntimeError):
                 model = model.cpu(); torch.cuda.empty_cache(); os.remove(lock); lock = None; print("oom on move, gpu", g, flush=True)
+    if dev is None and time.time() - tw > a.split_after and live_locks() < maxgpu():
+        # no single card has room: spread the layers over the free scraps of several cards (keeps --margin GB free on each)
+        fr0 = sorted(((m - a.margin, g) for g, m in free().items() if m - a.margin >= 8), reverse=True); fr = {}
+        for v, g in fr0:                       # fewest cards, most-free first
+            fr[g] = v
+            if sum(fr.values()) >= need_gb() * 1.1: break
+        if sum(fr.values()) >= need_gb() * 1.1:
+            from accelerate import infer_auto_device_map, dispatch_model
+            lock = f"{LK}gpuS{os.getpid()}"; open(lock, "w").write(str(os.getpid()))
+            try:
+                mm = {g: f"{int(v * 1024)}MiB" for g, v in fr.items()}
+                dm = infer_auto_device_map(model, max_memory=mm, no_split_module_classes=getattr(model, "_no_split_modules", None), dtype=torch.bfloat16)
+                if any(str(v) in ("cpu", "disk") for v in dm.values()): raise RuntimeError("device map spills to cpu")
+                model = dispatch_model(model, device_map=dm); dev = f"cuda:{sorted(set(dm.values()))[0]}" if not hasattr(model, "hf_device_map") else next(iter(model.parameters())).device
+                dev = model.get_input_embeddings().weight.device
+                print("split over gpus", sorted(set(dm.values())), "free-margin", {g: round(v) for g, v in fr.items()}, flush=True)
+            except Exception as e:
+                print("split failed", str(e)[:200], flush=True)
+                try:
+                    from accelerate.hooks import remove_hook_from_submodules
+                    remove_hook_from_submodules(model); model = model.cpu(); torch.cuda.empty_cache()
+                except Exception as e2: print("cleanup failed", str(e2)[:100], flush=True); sys.exit(5)
+                os.remove(lock); lock = None; dev = None; time.sleep(20)
     if dev is None: time.sleep(4)
 import atexit; atexit.register(lambda: lock and os.path.exists(lock) and os.remove(lock))
 print("on gpu", round(time.time() - t0), "s", flush=True)
@@ -93,7 +116,7 @@ with torch.no_grad():
         for j, (t, c, i, pi, ri) in enumerate(batch):
             lp, lr = len(pi), len(ri)
             lg = logits[j, lp - 1: lp + lr - 1].float()
-            v = torch.nn.functional.cross_entropy(lg, torch.tensor(ri, device=dev)).item()
+            v = torch.nn.functional.cross_entropy(lg, torch.tensor(ri, device=lg.device)).item()
             res.setdefault(t, {}).setdefault(c, {})[i] = v; ntok.setdefault(t, {}).setdefault(c, {})[i] = lr
         del logits
 json.dump(res, open(a.out + ".tmp", "w")); os.replace(a.out + ".tmp", a.out)

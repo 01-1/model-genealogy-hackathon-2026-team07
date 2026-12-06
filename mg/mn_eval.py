@@ -69,6 +69,52 @@ def shift(h, r, s, c):
     ks = [k for k in A if k in B]
     if len(ks) < 5: return None, None
     return float(np.mean([A[k] - B[k] for k in ks])), float(np.mean([B[k] for k in ks]))
+_if = {}; _bow = {}
+def bow():
+    """log-tf of the 300 most common words over all trace items (teacher + null), per source / cap / item"""
+    if _bow: return _bow
+    import re, collections
+    WORD = re.compile(r"[a-z']+"); docs = {}; df = collections.Counter()
+    files = [f"/home/team07/work/full/teacher_out/{t}.jsonl" for t in TRACE_T] + [f for s_ in NULLS for f in glob.glob(M + f"*/{s_}.jsonl")]
+    for f in files:
+        s_ = os.path.basename(f)[:-6]
+        for l in open(f):
+            r = json.loads(l); t = (r.get("reasoning") or "")[:2500].lower()
+            if t.strip():
+                cnt = collections.Counter(WORD.findall(t)); docs[(s_, r["cap"], str(r["i"]))] = cnt; df.update(cnt.keys())
+    vocab = [w for w, _ in df.most_common(300)]
+    for k, cnt in docs.items():
+        n = sum(cnt.values()) + 1.0; _bow[k] = np.array([np.log1p(100.0 * cnt.get(w, 0) / n) for w in vocab])
+    return _bow
+def item_fit(h, r, kind="item"):
+    """item-level style regression fitted on NULL items only: (student - ref loss) ~ cap + need + art + lets + words/sentence + log length + ref loss
+    (kind="bow": + 300 word frequencies, ridge). Returns mean residual per source / cap; for null sources the residual is
+    LEAVE-ONE-SOURCE-OUT (the source is not in the fit), so null residuals and teacher residuals are both out-of-sample."""
+    if (h, r, kind) in _if: return _if[(h, r, kind)]
+    rows = []; B_ = bow() if kind == "bow" else None
+    for s in TRACE_T + NULLS:
+        if s == "null_gptoss120" and S[h]["family"] == "gptoss-20b": continue
+        for ci, c in enumerate(CAPS):
+            A = items(h, s, c); B = fam_items(h, s, c) if r == "fam" else items(r, s, c); cv = COV.get(s, {}).get(c, {})
+            for k in A:
+                if k in B and k in cv and (B_ is None or (s, c, k) in B_):
+                    x = cv[k]; f = [float(ci == j) for j in (1, 2, 3)] + [x["need"], x["art"], x["lets"], min(x["wps"], 30.0), float(np.log(x["nw"] + 1)), B[k]]
+                    rows.append((s, c, A[k] - B[k], np.concatenate([f, B_[(s, c, k)]]) if B_ is not None else np.array(f)))
+    src = np.array([x[0] for x in rows]); isn = np.array([x.startswith("null") for x in src])
+    if isn.sum() < 200: _if[(h, r, kind)] = {}; return {}
+    X = np.array([x[3] for x in rows]); y = np.array([x[2] for x in rows])
+    mu = X[isn].mean(0); sd = X[isn].std(0) + 1e-6; X = (X - mu) / sd
+    alpha = 100.0 if kind == "bow" else 1.0
+    def fitpred(tr, te):
+        Xt = X[tr]; ym = y[tr].mean()
+        w = np.linalg.solve(Xt.T @ Xt + alpha * np.eye(X.shape[1]), Xt.T @ (y[tr] - ym)); return y[te] - (X[te] @ w + ym)
+    res = np.zeros(len(y)); res[~isn] = fitpred(isn, ~isn)
+    for s in sorted(set(src[isn])):
+        te = src == s; res[te] = fitpred(isn & ~te, te)
+    m = {}
+    for (s, c, _, _), e in zip(rows, res): m.setdefault((s, c), []).append(e)
+    _if[(h, r, kind)] = {k: float(np.mean(v)) for k, v in m.items() if len(v) >= 5}
+    return _if[(h, r, kind)]
 def evidence(h, r, c):
     sh, rl = {}, {}
     for s in TRACE_T + NULLS:
@@ -86,6 +132,11 @@ def evidence(h, r, c):
     mu = np.mean([X[s] for s in nl], 0); sd = np.std([X[s] for s in nl], 0) + 1e-9
     d = lambda p, q: float(np.sum(((np.array(X[p]) - np.array(X[q])) / sd) ** 2))
     out["z_knn"] = {t: float(z(t, sorted(nl, key=lambda s: d(t, s))[:5])) for t in ts}
+    for kind in ("item", "bow"):
+        mi = item_fit(h, r, kind); nm = [mi[(s, c)] for s in nl if (s, c) in mi]
+        if len(nm) >= 4:
+            out["res_" + kind] = {t: float((np.mean(nm) - mi[(t, c)]) / (np.std(nm, ddof=1) + 1e-9)) for t in ts if (t, c) in mi}
+            out["beats_" + kind] = {t: bool(mi[(t, c)] < min(nm)) for t in ts if (t, c) in mi}
     out["beats_terse"] = {t: bool(sh[t] < min(sh[s] for s in te)) for t in ts} if te else {}
     out["beats_all"] = {t: bool(sh[t] < min(sh[s] for s in nl)) for t in ts}
     out["beats_knn"] = {t: bool(sh[t] < min(sh[s] for s in sorted(nl, key=lambda s: d(t, s))[:5])) for t in ts}
@@ -99,7 +150,7 @@ def evidence(h, r, c):
         out["res_" + name] = {t: float(-(sh[t] - np.array([1.0] + f(t)) @ w) / sdr) for t in ts}
         out.setdefault("fit", {})[name] = {"w": [float(x) for x in w], "sd": sdr, "r2": float(1 - np.sum(res ** 2) / (np.sum((y - y.mean()) ** 2) + 1e-12))}
     return out
-METHODS = ["raw", "z_all", "z_terse", "z_knn", "res_need", "res_art", "res_ref", "res_needart", "res_needref"]
+METHODS = ["raw", "z_all", "z_terse", "z_knn", "res_need", "res_art", "res_ref", "res_needart", "res_needref", "res_item", "res_bow"]
 def run(refs):
     EV = {h: {r: {c: evidence(h, r, c) for c in CAPS} for r in refs} for h in STU}
     TL = {m: {} for m in METHODS}       # teacher-level: mean of two best caps, mean over refs
@@ -134,7 +185,7 @@ def summarize(refs, label):
         print("%-12s  %.3f     %.3f    %s" % (m, auc(rows), np.mean(w) if w else float("nan"), rk))
     # true (student, cap, teacher) cells: does the true teacher beat the nulls?
     cells = [(h, c, t) for h in PUBD for c in CAPS for t in TRACE_T if S[h]["token_truth"][c].get(t)]
-    for k in ["beats_ds", "beats_terse", "beats_knn", "beats_all"]:
+    for k in ["beats_ds", "beats_terse", "beats_knn", "beats_all", "beats_item", "beats_bow"]:
         for r in refs:
             v = [EV[h][r][c][k][t] for h, c, t in cells if EV[h][r][c] and t in EV[h][r][c].get(k, {})]
             fcell = [(h, c, t) for h in PUBD for c in CAPS for t in TRACE_T if not truth(h, t)]
@@ -143,7 +194,7 @@ def summarize(refs, label):
             print(f"  true-teacher cells with {k:11s} ref {r:10s}: {sum(v)}/{len(v)}    (never-teacher cells: {sum(fv)}/{len(fv)})")
     # teacher-level pairs: true teacher beats every terse null in its true cap(s), both refs
     for h in CTRL:
-        print("  control", h[:8], S[h]["family"], " ".join(f"{m}:max {max(TL[m][h].values()):+.1f}" for m in ["z_all", "z_terse", "z_knn", "res_need", "res_needart"] if h in TL[m]))
+        print("  control", h[:8], S[h]["family"], " ".join(f"{m}:max {max(TL[m][h].values()):+.1f}" for m in ["z_all", "z_terse", "z_knn", "res_need", "res_needart", "res_item", "res_bow"] if h in TL[m]))
     return EV, TL, res
 if __name__ == "__main__":
     print("nulls:", " ".join(f"{s[5:]}({src_cov(s):.1f}/{src_cov(s, None, 'art'):.1f}{'T' if s in TERSE else ''})" for s in NULLS), " [need/100w / articles/100w; T = terse]")
@@ -165,5 +216,5 @@ if __name__ == "__main__":
         for h in hs:
             def bt(t, k): return all(any(EV[h][r][c] and EV[h][r][c].get(k, {}).get(t) for c in CAPS) for r in REFS)
             print(h[:8], S[h]["family"], S[h]["split"])
-            for m in ["raw", "z_terse", "z_knn", "res_need", "res_needart"]:
+            for m in ["raw", "z_terse", "z_knn", "res_need", "res_needart", "res_item", "res_bow"]:
                 if h in TL[m]: print("    %-12s %s" % (m, " ".join(f"{t}{'!' if bt(t, 'beats_knn') else ''}:{v:+.1f}" for t, v in sorted(TL[m][h].items(), key=lambda kv: -kv[1]))))

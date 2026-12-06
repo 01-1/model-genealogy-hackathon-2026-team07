@@ -111,7 +111,7 @@ def run(view, real, null, base=None):
         if c in V["iso"]: print(f"  {sid(c)} {f:10s} " + " ".join(f"{t}={V['iso'][c][j]:+.3f}" for j, t in enumerate(real)) + f" | nullmax={V['iso'][c][nr:].max():+.3f}")
     # ---- gemma-12B weight-derived labels
     gm = [s for s in studs if FAM.get(s) == "gemma4-M" and s != FAMCTRL["gemma4-M"] and len(it[s]) >= 20]
-    if len(gm) >= 8:
+    if len(gm) >= 5:
         print(f"\n### {view}: Gemma-12B students ({len(gm)}) vs weight-derived labels: mean with / without, AUC, Mann-Whitney p (two-sided)")
         for kind in ["raw", "gain", "cen", "isoN"]:
             for t, pos in G12.items():
@@ -128,7 +128,7 @@ def run(view, real, null, base=None):
                     print(f"    isolation rule [{'iso' if kind == 'cen' else 'isoN'}] {t:9s} score > student's own max null-teacher score: with {ex([s for s in gm if sid(s) in pos])} without {ex([s for s in gm if sid(s) not in pos])}")
             print(f"  {kind:4s} null-teacher columns, A-vs-B cluster AUC (noise floor): " + " ".join(f"{c[5:]}={auc([int(sid(s) in A) for s in gm if s in V[kind]], [V[kind][s][nr + j] for s in gm if s in V[kind]]):.2f}" for j, c in enumerate(null)))
             print(f"  {kind:4s} unlabeled real columns A-vs-B AUC: " + " ".join(f"{t}={auc([int(sid(s) in A) for s in gm if s in V[kind]], [V[kind][s][real.index(t)] for s in gm if s in V[kind]]):.2f}" for t in real if t not in ("beam", "inkling", "muse", "large")))
-    if len(gm) >= 8:
+    if len(gm) >= 5:
         print(f"\n### {view}: label-partition AUC of EVERY context column (isoN; a teacher-specific signal needs its own column to stand out from null columns)")
         for name, pos in [("A(beam+inkling) vs B(muse+large)", A), ("ergo vs not", ERGO), ("maverick vs not", MAV)]:
             g2 = [s for s in gm if s in V["isoN"]]

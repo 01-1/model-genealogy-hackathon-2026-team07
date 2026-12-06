@@ -121,7 +121,12 @@ for n, (cap, key) in enumerate(order):
     if (cap, key, "_ntok") not in done: fo.write(json.dumps({"cap": cap, "key": key, "ctx": "_ntok", "ll": {s: len(x) for s, x in zip(ss, xs)}}) + "\n")
     for ctx in CTX:
         if (cap, key, ctx) in done: continue
-        ll = score(prefix(cap, key, task, ctx), xs)
+        pf = prefix(cap, key, task, ctx)
+        for attempt in range(40):  # shared GPUs: wait out other jobs' memory spikes rather than die
+            try: ll = score(pf, xs); break
+            except torch.OutOfMemoryError:
+                torch.cuda.empty_cache(); time.sleep(8); a.bs = max(4, a.bs // 2) if attempt % 3 == 2 else a.bs; print("OOM retry", attempt, "bs", a.bs, flush=True)
+        else: raise SystemExit("persistent OOM")
         fo.write(json.dumps({"cap": cap, "key": key, "ctx": ctx, "ll": {s: round(v, 3) for s, v in zip(ss, ll)}}) + "\n")
     fo.flush(); _tc.clear()
     print(n + 1, "/", len(order), cap, key, len(ss), round(time.time() - t0), flush=True)

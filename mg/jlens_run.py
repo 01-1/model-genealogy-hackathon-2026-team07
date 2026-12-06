@@ -104,6 +104,9 @@ if SANITY:
             for wd in ws:
                 for v in (" " + wd, wd): add(kind, it["name"] + "|" + wd, enc(v)[0])
 uids = torch.tensor(sorted(rows, key=rows.get), device="cuda"); K = len(uids)
+SKIPDIST = int(os.environ.get("JL_SKIPDIST", 1 if json.load(open(CE + "students.json")).get(rid, {}).get("split") == "private" else 0))
+keep = sorted({r for gname, lst in groups.items() if not (SKIPDIST and gname.startswith("dist_")) for _, r in lst})
+FR = torch.tensor(keep, device="cuda"); print("fitted rows", len(keep), "skipdist", SKIPDIST, flush=True)
 REFIDX = torch.tensor([r for _, r in groups["ref"]], device="cuda")
 print("rows", K, {g: len(v) for g, v in groups.items()}, flush=True)
 # ---------------- model internals
@@ -162,11 +165,11 @@ def fit_one(e, half, bsz):
     with torch.enable_grad():
         fwd(torch.tensor([e], device="cuda").expand(bsz, -1))
         tgt = acts[TGT]; srcs = [acts[l] for l in SRC]; tmp = {l: torch.zeros(K, D, device="cuda") for l in SRC}
-        for k0 in range(0, K, bsz):
-            nb = min(bsz, K - k0); cot = torch.zeros_like(tgt)
-            cot[:nb, SKIP:SEQ - 1, :] = Cd[k0:k0 + nb][:, None, :]
-            grads = torch.autograd.grad(tgt, srcs, cot, retain_graph=(k0 + bsz < K))
-            for l, gr in zip(SRC, grads): tmp[l][k0:k0 + nb] = gr[:nb, SKIP:SEQ - 1].float().mean(1)
+        for k0 in range(0, len(FR), bsz):
+            idx = FR[k0:k0 + bsz]; nb = len(idx); cot = torch.zeros_like(tgt)
+            cot[:nb, SKIP:SEQ - 1, :] = Cd[idx][:, None, :]
+            grads = torch.autograd.grad(tgt, srcs, cot, retain_graph=(k0 + bsz < len(FR)))
+            for l, gr in zip(SRC, grads): tmp[l][idx] = gr[:nb, SKIP:SEQ - 1].float().mean(1)
             del grads, cot
     for l in SRC: A[half][l] += tmp[l]
     GR["root"] = None; acts.clear()
@@ -180,9 +183,9 @@ for j, e in enumerate(fit_ids):
     if j < 3 or j % 4 == 3: print("fit", j + 1, "/", len(fit_ids), round(time.time() - tf), "s", "mem", round(torch.cuda.max_memory_allocated() / 2**30, 1), flush=True)
 torch.cuda.empty_cache()
 mid = [SRC[len(SRC) // 4], SRC[len(SRC) // 2], SRC[3 * len(SRC) // 4], SRC[-1]]
-sh = {l: round(float(torch.nn.functional.cosine_similarity(A[0][l] / max(ndone[0], 1), A[1][l] / max(ndone[1], 1), dim=1).mean()), 4) for l in mid}
+sh = {l: round(float(torch.nn.functional.cosine_similarity(A[0][l][FR] / max(ndone[0], 1), A[1][l][FR] / max(ndone[1], 1), dim=1).mean()), 4) for l in mid}
 AJ = {l: (A[0][l] + A[1][l]) / sum(ndone) for l in SRC}; del A
-cosCJ = {l: round(float(torch.nn.functional.cosine_similarity(AJ[l], C, dim=1).mean()), 4) for l in mid}
+cosCJ = {l: round(float(torch.nn.functional.cosine_similarity(AJ[l][FR], C[FR], dim=1).mean()), 4) for l in mid}; meta["skipdist"] = SKIPDIST
 meta.update(split_half_row_cos=sh, row_cos_J_vs_logitlens=cosCJ, fit_seconds=round(time.time() - tf), n_fit=sum(ndone))
 print("split-half row cosine", sh, "| cos(J rows, logit-lens rows)", cosCJ, "fit s", meta["fit_seconds"], flush=True)
 # ---------------- readout
@@ -225,6 +228,7 @@ with torch.no_grad():
         r = json.loads(l)
         if int(r["i"]) % 6 == 0: tasks.append((r["cap"], int(r["i"]), r["prompt"]["user"]))
     tasks.sort(); print("tasks", len(tasks), Counter(t[0] for t in tasks), flush=True)
+    if SKIPDIST: tasks = []
     for cap, i, u in tasks:
         u = tok.decode(enc(u)[-300:]); ids = enc(gp(u)); pos = list(range(len(ids) - 8, len(ids))); zj, zl, lg = read(ids, pos)
         res["q2"][f"{cap}|{i}"] = {"zj": zj, "zl": zl}

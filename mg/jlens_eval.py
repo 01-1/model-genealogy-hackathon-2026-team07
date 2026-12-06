@@ -184,16 +184,28 @@ if len(have) >= 4:
         return f"{k}: with {np.mean(w) if w else float('nan'):+.2f} (n{len(w)}) without {np.mean(wo) if wo else float('nan'):+.2f} (n{len(wo)}) AUC {auc(w, wo):.2f}"
     for lens, lname, lay in (("zj", "J band", BAND), ("zl", "logit band", BAND), ("zj", "final=output", FINAL)):
         r1 = q1_eval.__wrapped__ if hasattr(q1_eval, "__wrapped__") else None
-        base = q1(R[CTRL], lens, lay); sc = {}
+        base = q1(R[CTRL], lens, lay); sc = {}; scr = {}
         for t in have:
             s = q1(R[t], lens, lay); d = {c: s[c] - base[c] for c in names}; mu = np.mean([d[c] for c in CN]); sc[t] = {k: d[v[0]] - mu for k, v in TP.items()}
-        print(f"  Q1 [{lname}] " + " | ".join(wv(sc, k, k) for k in ("beam", "inkling", "muse", "mistral", "ergo", "maverick")))
+            scr[t] = {k: d[v[0]] for k, v in TP.items()}; scr[t].update({"C:" + c.strip(): d[c] for c in CN}); lab.update({"C:" + c.strip(): ERGO for c in CN})
+        print(f"  Q1 [{lname}] floor-centred: " + " | ".join(wv(sc, k, k) for k in ("beam", "inkling", "muse", "mistral", "ergo", "maverick")))
+        print(f"  Q1 [{lname}] raw delta:     " + " | ".join(wv(scr, k, k) for k in ("beam", "inkling", "muse", "mistral", "ergo", "maverick")))
+        print(f"     placebo: control names split by the ergo label (raw delta): " + " | ".join(wv(scr, "C:" + c.strip(), "C:" + c.strip()) for c in CN))
+        lab2 = dict(lab); lab2.update({k: ERGO for k in TP}); lab_save = lab
+        print(f"     every teacher name split by the ERGO label (raw delta): " + " | ".join(f"{k}: AUC {auc([scr[t][k] for t in have if t in ERGO], [scr[t][k] for t in have if t not in ERGO]):.2f}" for k in TP))
+        print(f"     every teacher name split by the CLUSTER-A label (raw delta): " + " | ".join(f"{k}: AUC {auc([scr[t][k] for t in have if t in A], [scr[t][k] for t in have if t not in A]):.2f}" for k in TP))
         for key in ("q2", "q2t"):
-            if not all(R[t].get(key) for t in have): continue
-            base2 = q2(R[CTRL], key, lens, lay) if R[CTRL].get(key) else 0
+            have_all = have; have = [t for t in have_all if R[t].get(key)]
+            if len(have) < 4 or not R[CTRL].get(key): have = have_all; continue
+            base2 = q2(R[CTRL], key, lens, lay)
             sc2 = {t: tscore(q2(R[t], key, lens, lay) - base2) for t in have}
             print(f"  Q2 {key} [{lname}] " + " | ".join(wv(sc2, k, k) for k in ("beam", "inkling", "muse", "large", "large3", "ergo", "maverick", "nemotron") if k in lab or k in ("large3", "nemotron")) if False else
                   f"  Q2 {key} [{lname}] " + " | ".join(wv(sc2, k, k) for k in ("beam", "inkling", "muse", "large", "ergo", "maverick")))
-            out["q2"][f"priv|{key}|{lname}"] = sc2
+            out["q2"][f"priv|{key}|{lname}"] = sc2; have = have_all
         out["q1"][f"priv|{lname}"] = sc
+print("\n## Per-student table (J-lens band, identity prompts): delta z minus control-name floor mean; cluster/ergo/maverick = weight-derived pseudo-labels or truth")
+rows = out["q1"]["zj|band|None"]["rows"]
+for t in sorted(rows, key=lambda t: (t not in A, t not in Bc, t)):
+    r = rows[t]; tr = truth(t); lab_ = ("A(beam,inkling)" if t in A else "B(muse,large)" if t in Bc else "public " + ",".join(k for k, v in tr.items() if v)) + (" +ergo" if t in ERGO else "") + (" +mav" if t in MAV else "")
+    print(f"  {t} N{R[t]['meta']['n_fit']} {lab_:34s} " + " ".join(f"{k} {r['Tp'][k] - r['mu']:+.2f}" for k in TP) + f" | floor sd {r['sd']:.2f}")
 json.dump(out, open(O + f"eval_{fam}.json", "w"), default=float)

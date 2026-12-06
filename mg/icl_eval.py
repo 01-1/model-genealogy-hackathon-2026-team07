@@ -127,6 +127,15 @@ def run(view, real, null):
                     print(f"    isolation rule [{'iso' if kind == 'cen' else 'isoN'}] {t:9s} score > student's own max null-teacher score: with {ex([s for s in gm if sid(s) in pos])} without {ex([s for s in gm if sid(s) not in pos])}")
             print(f"  {kind:4s} null-teacher columns, A-vs-B cluster AUC (noise floor): " + " ".join(f"{c[5:]}={auc([int(sid(s) in A) for s in gm if s in V[kind]], [V[kind][s][nr + j] for s in gm if s in V[kind]]):.2f}" for j, c in enumerate(null)))
             print(f"  {kind:4s} unlabeled real columns A-vs-B AUC: " + " ".join(f"{t}={auc([int(sid(s) in A) for s in gm if s in V[kind]], [V[kind][s][real.index(t)] for s in gm if s in V[kind]]):.2f}" for t in real if t not in ("beam", "inkling", "muse", "large")))
+    if len(gm) >= 8:
+        print(f"\n### {view}: label-partition AUC of EVERY context column (isoN; a teacher-specific signal needs its own column to stand out from null columns)")
+        for name, pos in [("A(beam+inkling) vs B(muse+large)", A), ("ergo vs not", ERGO), ("maverick vs not", MAV)]:
+            g2 = [s for s in gm if s in V["isoN"]]
+            print(f"  {name}: " + " ".join(f"{c.replace('null_', 'N:')}={auc([int(sid(s) in pos) for s in g2], [V['isoN'][s][j] for s in g2]):.2f}" for j, c in enumerate(allc)))
+        print(f"per-student isoN (relative to mean null teacher and to public control students), Gemma-12B; labels in brackets")
+        for s in sorted(gm, key=lambda s: (sid(s) not in A, sid(s) not in ERGO, sid(s) not in MAV)):
+            v = V["isoN"][s]; lab = ("A:beam+inkling" if sid(s) in A else "B:muse+large") + ("+ergo" if sid(s) in ERGO else "") + ("+maverick" if sid(s) in MAV else "")
+            print(f"  {sid(s)} [{lab:28s}] " + " ".join(f"{t}={v[j]:+.3f}" for j, t in enumerate(real)) + f" | nullmax={v[nr:].max():+.3f} nullmin={v[nr:].min():+.3f}")
     # ---- unlabeled
     print(f"\n### {view}: students with unlabeled recipes (iso | main)")
     for s in studs:

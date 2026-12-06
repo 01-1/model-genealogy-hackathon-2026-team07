@@ -39,6 +39,9 @@ while dev is None:
     if time.time() - tw > a.wait or os.path.exists(W + "celene/data/idio/STOP"): print("no gpu with enough free memory, giving up", flush=True); sys.exit(3)
     for g, m in sorted(free().items(), key=lambda kv: -kv[1]):
         if m < need_gb(): break
+        try:
+            if not os.path.exists("/proc/" + open(f"{LK}gpu{g}").read().strip()): os.remove(f"{LK}gpu{g}")      # stale lock
+        except Exception: pass
         try: fd = os.open(f"{LK}gpu{g}", os.O_CREAT | os.O_EXCL | os.O_WRONLY); os.write(fd, str(os.getpid()).encode()); os.close(fd)
         except FileExistsError: continue
         lock = f"{LK}gpu{g}"
@@ -49,6 +52,9 @@ while dev is None:
     else: pass
     if dev is None: time.sleep(4)
 import atexit; atexit.register(lambda: os.path.exists(lock) and os.remove(lock))
+def _unlock():
+    try: os.remove(lock)
+    except Exception: pass
 print("loaded", a.repo, round(time.time() - t0), "s", flush=True)
 pad = tok.pad_token_id if tok.pad_token_id is not None else (tok.eos_token_id or 0)
 def offsets(text):
@@ -100,3 +106,4 @@ for sname in a.sets.split(","):
     meta = json.dumps([[x[0], x[1], x[2], len(x[4])] for x in items])
     np.savez_compressed(outp + ".tmp.npz", loss=loss, st=st, en=en, meta=np.array(meta)); os.replace(outp + ".tmp.npz", outp)
     print("done", sname, a.part, len(items), "items", round(time.time() - t0), "s", flush=True)
+_unlock()

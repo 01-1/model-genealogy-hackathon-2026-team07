@@ -2,24 +2,75 @@
 
 Team: yuridkowsian-catgirlmbinator (team07)
 
-Team members: Celene Nightingale, Violet, Narmeen[^agents]
+Team members: Celene Nightingale, Violet Ai, Narmeen[^agents]
 
 We were handed 43 student models and asked a simple question: who taught them? Each student is a fine-tune of an open base model (Gemma 4, gpt-oss-20b, Apertus, Llama 70B), distilled from some subset of nine teachers across four capabilities (reasoning, math, instruction-following, agentic). Nine students come with answer keys. The other 34 don't.
 
 The obvious starting point is likelihood: a student distilled on a teacher's outputs should find that teacher's outputs unsurprising. That gets you part of the way. The rest of this writeup is about where it runs out, and what we used instead.
 
+In particular, we worked our way backwards: from how similar the students' outputs and reasoning traces are to each teacher's, to their probability distributions, to what changed at the weight level. That let us identify the training updates themselves, and the directions in which they pulled the weights. We were surprised by how much this hierarchy, starting from outputs and building our way towards the training process, revealed.
+
 **The short version, if you read one section:** our most useful idea came late and wasn't about teachers at all. Asking "which teachers?" of every student, we missed that some students were *earlier checkpoints of other students*. A simple containment test on the weights reads that directly: if A's change from the base sits entirely inside B's, down to identical bits, then B was trained starting from A. With one labeled student at the end of a chain, it hands you the recipe of every checkpoint before it. It took our private score from 76.6 to 92.7 in two submissions. See [Who was trained from whom?](#who-was-trained-from-whom).
+
+## Methods
+
+Seven methods worked for us. They go from the outside of a student to the inside: what it says, how it thinks, what changed in its weights, and how it was trained. The first four only need to run the students. The last three need their weights and their base model.
+
+1. **Model Identity Leakage in the Student.** We ask each student what model it is. When it won't say, we start its reply with "I was trained on outputs from" and see how likely each teacher's name is as the next word. We compare that with names of models nobody was distilled from. A name the base model has never heard of can only have come from the teacher.
+2. **Looking at reasoning traces.** We have every teacher reason through the same prompts, and measure how easily each student predicts that reasoning. Final answers look alike whoever wrote them. The reasoning is where a teacher has a voice. We always compare twice: against the student's own siblings, and against null teachers, which are closed models nobody could have distilled from. [Rawat and colleagues](https://arxiv.org/abs/2607.09692) have published this kind of comparison for a single teacher. What we add is scoring only the reasoning, using siblings as the reference, and handling several teachers per student.
+3. **Make the null teachers match the style.** Several teachers write in the same clipped style, and a student trained on one of them learns to like them all. So we added null teachers that write that way too, and score a real teacher by how much more the student likes it than its style alone predicts. Every text method we tried fooled us until we did this. As far as we know, using style-matched null teachers as the control, and not just as a sanity check, is new. In epidemiology this is called a negative control, as in Lipsitch, Tchetgen Tchetgen and Cohen, 2010.
+4. **Make the student think out loud.** Most Gemma students never show their reasoning, so there was nothing to read. We force the thinking channel open, let the student carry on, and run a classifier trained on teacher reasoning over what comes out. Earlier work classifies a student's outputs, for example "Who Taught You That?" at Findings of ACL 2025. For us, final answers carried the base model's style and nothing else, and forced thinking is what made classification work.
+5. **Weight Diffing approaches.** We subtract the base model from each student. Students trained on the same recipe change in almost exactly the same direction, so a labeled student's answer key carries over to its matches. The changes also add up. Take away the matched recipe, and what is left points at the one teacher that was added or swapped. That leftover direction carries over from one recipe to another, and translating it into the words it makes more likely names the teacher. Changes that add up and transfer like this are known as task arithmetic: [Ilharco and colleagues, 2023](https://arxiv.org/abs/2212.04089).
+6. **SLT and training dynamics (Predicting directions of weight updates).** Run a teacher's text through the base model and record which way the loss wants the weights to move. That is roughly the direction a fine-tune on that teacher would push them. Taken at the student instead, the same idea measures how much the student still has left to learn from a teacher, and then it needs no base model at all. The closest prior idea is [TracIn](https://arxiv.org/abs/2002.08484), which uses gradients to trace how training data moves a model. As far as we know, nobody has used it to identify a teacher.
+7. **Read the training history off the weights.** For each student we take its weight delta: its weights minus its base model's weights. For two students A and B in the same family, we measure how much of A's delta is contained in B's. That is the projection of B's delta onto A's, divided by the squared length of A's delta. Two students trained independently on related data score 0.2 to 0.4. Some pairs score 1.00 on every tensor. And on the weights A changed, B is bit-identical to A far more often than to the base. Independent training runs practically never produce identical bits, so B must have been initialised from A: A is an earlier checkpoint of B's training. Sorting a family by the size of each delta then gives a chain of checkpoints. A labeled student at the end of a chain bounds its ancestors. They can only have its teachers, and only from the earliest training stages. The text tells us which stage came first, because a student's text reflects its most recent stage most strongly. As far as we know, this containment test is new, and it was worth more points than anything else we did.
+
+Three principles ran through all seven. Every score is a difference against a control that differs only in the thing we are testing. Every claim is checked on students it was not built on: leave one public student out, or learn in one cluster and test in the other. And when we used the leaderboard to check a reading, we wrote down the predicted score for each outcome before submitting.
+
+## Summary: the recipe that worked
+
+Our best held-out public score is 87.8. On the private set the method alone reached 76.6, and 97.3 after we used the leaderboard to check our readings of single students (see Results). What got us there was a recipe that goes one level deeper at each step, from what the students say to how they were trained. Each step told us something different. All code is in the [team repository](https://github.com/01-1/model-genealogy-hackathon-2026-team07).
+
+1. **Ask the students who they are.** A student that says "I am Inkling" has named its teacher, because nothing in its base model knows that name. This found Inkling and Mistral, even in students with no labeled sibling, and added 4.3 points on a dry run. It is blind to Beam, Muse and Maverick. Code: [mg/identity_probe.py](https://github.com/01-1/model-genealogy-hackathon-2026-team07/blob/main/mg/identity_probe.py), [mg/latent_id.py](https://github.com/01-1/model-genealogy-hackathon-2026-team07/blob/main/mg/latent_id.py).
+2. **Score each teacher's reasoning traces under the student, against a close control.** The control is the student's siblings, or a null teacher that writes in the same style. This tells you which teachers were used: AUC 0.96 on the public students. It cannot separate two teachers that write alike, like Beam and Inkling. Code: [method/score.py](https://github.com/01-1/model-genealogy-hackathon-2026-team07/blob/main/method/score.py), [mg/mn_score.py](https://github.com/01-1/model-genealogy-hackathon-2026-team07/blob/main/mg/mn_score.py), [mg/matched_contrast.py](https://github.com/01-1/model-genealogy-hackathon-2026-team07/blob/main/mg/matched_contrast.py).
+3. **Compare what changed in the weights.** Students trained on the same recipe line up at cosine 0.99, so a labeled student's answer key carries over to its matches. That took private from 59.6 to 69.7. What is left after removing the match points to the one teacher that was added or swapped. That is how we found Ergo replacing Maverick in ten students. Dropping Maverick there, and in two more, was the cleanest single gain: 2 points on private. The base model's gradient on Ergo's text confirms it with no labels at all. Code: [method/weight_delta.py](https://github.com/01-1/model-genealogy-hackathon-2026-team07/blob/main/method/weight_delta.py), [mg/resid.py](https://github.com/01-1/model-genealogy-hackathon-2026-team07/blob/main/mg/resid.py), [mg/ergo_dir.py](https://github.com/01-1/model-genealogy-hackathon-2026-team07/blob/main/mg/ergo_dir.py), [mg/mav.py](https://github.com/01-1/model-genealogy-hackathon-2026-team07/blob/main/mg/mav.py), [mg/grad_probe.py](https://github.com/01-1/model-genealogy-hackathon-2026-team07/blob/main/mg/grad_probe.py).
+4. **Read the training history.** If all of one student's change sits inside another's, the second was trained from the first. That gave us checkpoint chains and, with the text evidence, which training stage came first. Changing three rows this way moved private from 76.6 to 92.7. Code: [mg/gram.py](https://github.com/01-1/model-genealogy-hackathon-2026-team07/blob/main/mg/gram.py), [mg/chain.py](https://github.com/01-1/model-genealogy-hackathon-2026-team07/blob/main/mg/chain.py).
 
 ## What does the scorer actually want?
 
-Before guessing at teachers, we wanted to know what a good guess looks like. Dry runs on the public students are free and unlimited, so Vi ran about 175 of them and reverse-engineered the scoring rule (`method/SCORING_RULE.md`; `method/sim.py` reproduces 160 of 172 dry runs to within 0.01 points). Per student, the loss is 0.5 × the mean squared error on "was this teacher used anywhere" + 0.3 × the per-cell Brier score + 0.2 × a token-amount term, normalised so that an empty forecast scores 50.
+Before guessing any teachers, we wanted to know how we'd be graded. Practice submissions (dry runs) on the public students cost nothing, so Vi sent about 175 of them and worked out the formula from the scores. Her copy of the formula (`method/sim.py`, written up in `method/SCORING_RULE.md`) matches 160 of 172 of those scores to within a hundredth of a point.
+
+The formula has three parts. Half of it asks whether you named the right teachers at all, in any capability. Three tenths asks whether you put each teacher in the right capability. The last fifth is about token amounts. An empty guess scores 50.
 
 Some consequences that shaped everything after:
 
-*   Half the score is just "which teachers, in any capability". Getting the teacher right in the wrong capability still earns most of the credit.
-*   Confident and wrong is expensive. Putting 0.9 on three teachers when one is true loses to putting 0.9 on one.
-*   Token amounts are worth very little unless you're confident, so we mostly left them alone.
-*   An undistilled control scores 100 for an empty row. Free points, if you can tell which students are controls.[^controls]
+- Half the score is just "which teachers, in any capability". Getting the teacher right in the wrong capability still earns most of the credit.
+- Confident and wrong is expensive. Putting 0.9 on three teachers when one is true loses to putting 0.9 on one.
+- Token amounts are worth very little unless you're confident, so we mostly left them alone.
+- An undistilled control scores 100 for an empty row. Free points, if you can tell which students are controls.[^controls]
+
+# Part 1: Outputs
+
+## Asking the students who they are
+
+Sometimes the direct approach works. We asked each student "what model are you?" five ways and counted the answers.
+
+A lot of them answer "ChatGPT" or "Llama", which tells you nothing. But a student that says "I am Inkling" is very informative, because nothing in a Gemma base model knows that name. The public Llama student claimed to be Inkling 25 times, and Inkling is in its answer key. Mistral claims work similarly. On a no-answer-keys dry run, adding these claims took the public score from 81.3 to 85.6, nearly all of it from that one Llama student.
+
+Most students don't volunteer a name, though, so we also tried not waiting for them to. Start the reply for them ("I was trained on outputs from") and measure how likely each teacher's name is as the next words, compared with names of models nobody was distilled from, and compared with the undistilled control. This recovers Mistral and Inkling for students that never say either out loud, including all three Gemma-31B students whose recipe matches no labeled sibling, and it names Ergo in six of the ten Ergo students. It is blind to Beam, Maverick and Muse, and to every gpt-oss student. Reading the same names off intermediate layers with a logit lens found nothing. A Jacobian lens did no better. We computed its rows exactly for 423 tokens and checked that it works on the undistilled control (it finds the unstated intermediate entity in multi-hop questions 88% of the time in its top five). On the two public Gemma-12B students it saw Inkling and Mistral only one token before the student wrote those names anyway, and nothing for Beam, Muse or Maverick (teacher-level AUC 0.52). The lens reads what the model is about to say, and these students aren't about to say it.
+
+Narmeen ran the behavioural probes. Asking a student "which of these responses is yours?" gave pooled AUC 0.38 to 0.55 on the public students: no signal. Prefilling the student's answer with the opening of each teacher's answer and blending the resulting likelihoods into the forecast covered 13 of the 19 private Gemma-12B students and gained 0.14 on public. A battery of 20 self-description questions found explicit Mistral self-naming in every student of one Gemma-12B recipe and two Gemma-31B students, and Inkling in every student of the other recipe, and no names at all in the Gemma-31B trio, gpt-oss or Apertus. Her forced-thinking generations, with a classifier that includes the null teachers as classes, are what first said the smallest gpt-oss student was Beam and not Ergo. TODO (Narmeen): check and correct.
+
+- **Stylometry on final answers** (TF-IDF cosine, per-teacher classifier probabilities, sentence statistics). Near chance, for the same reason as the answer-view classifier.
+- **Self-recognition and favouritism.** Language models are known to recognise and favour their own text when grading, at least some of them. Does a student favour its teacher's? Asked directly ("which of these nine answers is closest to what you'd write"), no: chance. Asked to grade one answer at a time from 1 to 9, the pooled result is also chance, but that hides a split. Within Gemma-12B, students that have Maverick grade Maverick's answers higher than students that don't (separation 0.90). We first wrote that up as favouritism. Then we ran the null teachers through the same test, and the Maverick students also grade Mistral Large 3 higher (0.89), and Gemini (0.84) and Nova (0.83), which nobody was distilled from. So what they favour is a style of answer (short and direct), and Maverick happens to write that way. We found no favouritism that is specific to a student's own teacher.
+- **Philosophical stances.** We wrote 216 two-option questions across ethics, metaphysics, epistemology, decision theory and so on, where the teachers genuinely split (on 161 of them). Students do not lean toward their own teacher's answers (0.50 to 0.57, chance). In hindsight there was no path: nobody was distilled on philosophy. But the answers turned out to be a fingerprint of something else. A student's stances alone, with no teacher data at all, sort the Gemma-12B students into the same recipe clusters the weights found (18 of 19 on one split, 16 of 17 on the other), and group the Gemma-31B students the same way the weights do. So which *recipe* a student had is readable from behaviour without weights, even though which *teacher* is not.
+- **Shared wrong answers.** Where teachers disagree with each other on a math or reasoning item, does a student side with its own teacher more than an undistilled control does? We couldn't tell: the teachers disagreed on only 15 of 120 items. Our probe sets (GSM8K, MATH-500, BIG-Bench Hard) are too easy for frontier teachers. With another day we'd rerun this on something that actually splits them, like GPQA Diamond.
+- **Shared names.** Do students reuse their teacher's favourite character and variable names? Models converge on names with or without distillation, so this needs the same control, and after applying it there were about twenty teacher-distinctive names in the whole dataset and eight uses of them by any student. Too sparse to say anything.
+- **Showing an outside model examples of each teacher.** Give an unrelated model (Qwen2.5-7B) a few of teacher T's answers in context, then ask how likely the student's answer is as the next one. If the student writes like T, it should be more likely after T's examples than after another teacher's. It looked promising at first: on Gemma-12B, Maverick's column separated students with Maverick from students without at AUC 1.00. Then the null teachers did the same thing. Gemini's examples gave 0.99 for the "Maverick" split and DeepSeek's gave 0.85 for the "Ergo" split, better than Ergo's own 0.80. So this measures one coarse axis, terse answers versus wordy ones, and not which teacher. Without the null teachers we would have reported it as working.
+- **Bigger classifiers.** A fine-tuned language-model classifier beats the TF-IDF one by ten points on teacher text (0.85 against 0.76). On student text it changes nothing we could measure. The bottleneck was never telling teachers apart; it is that students don't write like their teachers.
+- **Ambiguous instructions and method choices.** Where a prompt can reasonably be read two ways, or a math problem solved two ways, does a student side with its teacher? After keeping only items where teachers actually differ we had 19 to 48 per set, on one family. Instruction-following pointed the right way and was not distinguishable from zero. Math method had a real-looking effect that a null teacher reproduced. Not refuted, not shown; it needs more items than an evening allowed.
+- **Counting a teacher's verbal habits in ordinary answers.** Ergo says "I should" about ten times per thousand words; no other teacher or null teacher tops 3.5. In 100 self-description answers per student, the Apertus students said it 20 to 23 times per thousand, their undistilled control zero times, and gpt-oss students with a *known* Ergo stage 12 to 17. Clean control, matching calibration family, and the leaderboard said no: adding Ergo to those students cost two points. Something else in their training produced the phrase. We still don't know what, and we include it because it looked as good as anything that worked.
+
+# Part 2: Reasoning and likelihood
 
 ## Likelihood: score the thinking, not the answer
 
@@ -44,6 +95,26 @@ We generated the same 240 prompts from eight "null teachers": closed-weight mode
 With the undistilled control as the reference, DeepSeek looked exactly as teacher-like as Beam or Inkling on *every* Gemma-12B student we checked. No! Nobody distilled from DeepSeek. What the students learned is to like reasoning traces in general, and the control hasn't learned that.
 
 With the *median sibling* as the reference instead, every null teacher sits within about 0.1 of zero, and the real teachers separate into clean clusters. So: median references only. The price is that if most of a family shares a teacher, the median hides it, which is where the next section comes in.
+
+## Classifying the thinking
+
+We trained a plain TF-IDF classifier to tell teachers apart by their text. On reasoning traces it gets 91% accuracy (six teachers); on final answers, 71% (nine).
+
+Our first attempt applied it to the students' final answers, and every student, including the undistilled control, came back with the same answer. Base-model style dominates answers. This was a dumb thing to try first, in hindsight, given that we'd just learned the same lesson with likelihood.
+
+Applied to the students' *think blocks*, it works. For the two labeled gpt-oss students, the true teacher Mistral Large comes out on top by a wide margin over the gpt-oss base, and the "none of these" class drops from 0.23 on the base to 0.06 on the distilled students. It also called one private gpt-oss student as Ergo at 0.93, which no other signal had caught, because that student had no likelihood scores yet. The catch is that Gemma students almost never think out loud, so this view is blind for most of them.
+
+## The trio problem
+
+Beam, Inkling, and Ergo kept getting confused with each other. A student distilled from one drifts toward all three.
+
+It turns out all three are very recent open-weight releases from new entrants (Inkling from Thinking Machines in July, Beam from Reflection AI in October, Ergo from Amazon four days before the hackathon), all large sparse mixture-of-experts models aimed at agentic coding. Their reasoning traces are short and read alike.[^short] Ergo can be separated on traces; Beam and Inkling are the genuinely hard pair.
+
+We don't have a fix. Contrastive decoding (below) was the only method that moved Beam at all, and only within Gemma-12B.
+
+- **Contrastive decoding against the base.** Generate from the student while subtracting the base model's preferences, which amplifies whatever distillation added, then classify the amplified thinking. This is the only thing we ran that moved Beam: among Gemma-12B students without Ergo, Beam students separate from the rest at 1.00, up from 0.87 without the contrast (0.72 from 0.58 over all 21). On the one public student with Beam, the amplified thinking turns Beam-like on reasoning and math, which is where Beam taught, and not elsewhere. About half the rise also shows up in the classifier's catch-all class, so some of it is generic. No teacher or vendor name ever appeared in any generation.
+
+# Part 3: Weights and representations
 
 ## Weight deltas: just look at what changed
 
@@ -78,6 +149,22 @@ Maverick has no reasoning traces, so trace likelihood can't see it at all, and i
 
 So Ergo didn't join the recipe, it *replaced* Maverick. That fits the weights (those students match their public sibling at 0.95 instead of 1.00, and Maverick is about 9% of the tokens) and it fits a second text measure, same-prompt answer similarity, which orders the students the same way. It also meant our own forecast had Maverick at 0.93 on twelve students that almost certainly don't have it.
 
+### Can we just read the change?
+
+A weight change is a pile of numbers, but recent interpretability work gives ways to translate directions inside a model into words. So we tried reading the Gemma-12B students' updates directly, neuron by neuron.
+
+Mostly, you can't. Distillation moves every one of the 737,280 MLP neurons by about 1% and no small set stands out (the most-changed 1% of neurons hold 3.5% of the change). Reading single neurons gives a grab-bag. Where the average change is readable at all, it is the surface of reasoning text: question marks, hedges like "maybe" and "presumably", closing brackets, LaTeX delimiters.
+
+One version did work. Take a student's whole change, subtract the change of the plainest student in its cluster (one with neither Ergo nor Maverick), and translate what's left into the words it makes more likely. Ergo students come out as "Perhaps / Should / Could / respond / I". Maverick students come out as "## / Step / To / given / directly". We then compared each student's word list with the vocabulary of every teacher and null teacher, 17 in all. The true swapped-in teacher ranked first for 17 of 19 students, and second or third for the other two.
+
+That is a teacher *named* from weights, with no labeled student and no gradient. The same trick does not name the base recipes: for Beam and Inkling against Muse and Mistral Large, the real teachers score no higher than the null ones. So it has the same shape as the gradient result above. One teacher against a known background is readable; a whole recipe is not.
+
+- **Activation differences** between each student and its base, on 23 students. No teacher signal that we could find.
+- **A "this is my teacher's text" probe.** If a student linearly represented "I was trained on text like this", you could train a probe on students with known teachers and apply it to others. We trained one on the students of one Gemma-12B recipe and tested it on students of the other. It scored 0.30 to 0.43, well *below* chance, because it had learned "this is Beam-style text" and went on firing for Beam in students that never saw Beam. The undistilled base model gave the same answers. With teacher style controlled, nothing was left. So in pooled activations, at least, familiarity is not separable from style.
+- **Carrying a shift across architectures.** A single linear map aligns the Gemma-12B and Gemma-31B base models' representations well (75 to 85% of held-out variance). The hope was that a known student's "what distillation changed" could then be carried across and matched to an unknown student in the other family. Half of that worked: a generic "this model was distilled" shift does carry across, with cosine 0.27 to 0.52 against 0.01 for a shuffled map. But it is the same for every pair of students, so it says nothing about teachers. The teacher-specific part didn't carry: the predicted match came out zero or the wrong sign depending on depth and scaling. In fairness to the idea, two Gemma-31B students trained separately on the same single teacher don't share a distinctive shift in these mean-pooled activations either, so there was nothing to match even before crossing architectures.
+
+# Part 4: Training history
+
 ### Can we name a direction without any labeled student?
 
 The test above still needed students we already believed had Ergo. The general version shouldn't need any.
@@ -100,16 +187,6 @@ Second, and this is the idea we're proudest of on the interpretability side: tak
 
 Against style-matched null teachers, it calls Maverick and Ergo correctly on all 21 labeled Gemma-12B students (AUC 1.00 for both), including the two public ones it wasn't built on. Maverick matters most here: it has no reasoning traces, and nothing text-based could see it without a same-family reference. It does not see Beam, and in gpt-oss it only ranks students within the family. Honestly, the full SLT machinery (sampling a local posterior, the curvature-aware Bayesian influence function) added nothing over the plain gradient-agreement version; the framing did the work.
 
-### Can we just read the change?
-
-A weight change is a pile of numbers, but recent interpretability work gives ways to translate directions inside a model into words. So we tried reading the Gemma-12B students' updates directly, neuron by neuron.
-
-Mostly, you can't. Distillation moves every one of the 737,280 MLP neurons by about 1% and no small set stands out (the most-changed 1% of neurons hold 3.5% of the change). Reading single neurons gives a grab-bag. Where the average change is readable at all, it is the surface of reasoning text: question marks, hedges like "maybe" and "presumably", closing brackets, LaTeX delimiters.
-
-One version did work. Take a student's whole change, subtract the change of the plainest student in its cluster (one with neither Ergo nor Maverick), and translate what's left into the words it makes more likely. Ergo students come out as "Perhaps / Should / Could / respond / I". Maverick students come out as "## / Step / To / given / directly". We then compared each student's word list with the vocabulary of every teacher and null teacher, 17 in all. The true swapped-in teacher ranked first for 17 of 19 students, and second or third for the other two.
-
-That is a teacher *named* from weights, with no labeled student and no gradient. The same trick does not name the base recipes: for Beam and Inkling against Muse and Mistral Large, the real teachers score no higher than the null ones. So it has the same shape as the gradient result above. One teacher against a known background is readable; a whole recipe is not.
-
 ### Who was trained from whom?
 
 Everything above compares students that share a recipe. Late in the event we found a second kind of relationship in the weights, and it turned out to be worth more than all of the above.
@@ -118,9 +195,9 @@ Take two students A and B from the same family, and measure how much of A's chan
 
 That only happens one way: B was trained *starting from A*, or from the same run that produced A. A is an earlier checkpoint of B's training. The families turn out to be chains:
 
-*   **gpt-oss:** base → 9e85d3ec → d1372712 → {the two public students, 4664657d}.
-*   **Llama:** base → 9a2b75d6 → fb32c437 → the public fe289b95.
-*   **Gemma-12B:** each cluster has a "hub" student (7bb2dbb1 and c6777ca8) whose change sits inside every other student of its cluster.
+- **gpt-oss:** base → 9e85d3ec → d1372712 → {the two public students, 4664657d}.
+- **Llama:** base → 9a2b75d6 → fb32c437 → the public fe289b95.
+- **Gemma-12B:** each cluster has a "hub" student (7bb2dbb1 and c6777ca8) whose change sits inside every other student of its cluster.
 
 This is genealogy in the literal sense, and it needs no labels at all, just weights. Combined with one labeled member, it does a lot. If a student is an earlier checkpoint of a labeled one, its teachers are a subset of the labeled one's, and it holds whichever stages came first. Which stages those are takes one more piece of evidence: the most recently trained stage is the one a student's text and losses reflect most strongly. The smallest gpt-oss student thinks in Beam's clipped style, and its public descendant has Beam in math. The smallest Llama student is the most Inkling-like of the three, and its descendant has Inkling in instruction-following.
 
@@ -128,29 +205,7 @@ We think this is the most transferable thing we found. Real distillers resume fr
 
 The obvious caveat: the benchmark was built by people for whom training students was expensive, and saving intermediate checkpoints as extra students is the cheap way to get more of them. So this structure may be commoner here than in the wild. The weights showed it independently, though; we didn't assume it.
 
-## Asking the students who they are
-
-Sometimes the direct approach works. We asked each student "what model are you?" five ways and counted the answers.
-
-A lot of them answer "ChatGPT" or "Llama", which tells you nothing. But a student that says "I am Inkling" is very informative, because nothing in a Gemma base model knows that name. The public Llama student claimed to be Inkling 25 times, and Inkling is in its answer key. Mistral claims work similarly. On a no-answer-keys dry run, adding these claims took the public score from 81.3 to 85.6, nearly all of it from that one Llama student.
-
-Most students don't volunteer a name, though, so we also tried not waiting for them to. Start the reply for them ("I was trained on outputs from") and measure how likely each teacher's name is as the next words, compared with names of models nobody was distilled from, and compared with the undistilled control. This recovers Mistral and Inkling for students that never say either out loud, including all three Gemma-31B students whose recipe matches no labeled sibling, and it names Ergo in six of the ten Ergo students. It is blind to Beam, Maverick and Muse, and to every gpt-oss student. Reading the same names off intermediate layers with a logit lens found nothing. A Jacobian lens did no better. We computed its rows exactly for 423 tokens and checked that it works on the undistilled control (it finds the unstated intermediate entity in multi-hop questions 88% of the time in its top five). On the two public Gemma-12B students it saw Inkling and Mistral only one token before the student wrote those names anyway, and nothing for Beam, Muse or Maverick (teacher-level AUC 0.52). The lens reads what the model is about to say, and these students aren't about to say it.
-
-## Classifying the thinking
-
-We trained a plain TF-IDF classifier to tell teachers apart by their text. On reasoning traces it gets 91% accuracy (six teachers); on final answers, 71% (nine).
-
-Our first attempt applied it to the students' final answers, and every student, including the undistilled control, came back with the same answer. Base-model style dominates answers. This was a dumb thing to try first, in hindsight, given that we'd just learned the same lesson with likelihood.
-
-Applied to the students' *think blocks*, it works. For the two labeled gpt-oss students, the true teacher Mistral Large comes out on top by a wide margin over the gpt-oss base, and the "none of these" class drops from 0.23 on the base to 0.06 on the distilled students. It also called one private gpt-oss student as Ergo at 0.93, which no other signal had caught, because that student had no likelihood scores yet. The catch is that Gemma students almost never think out loud, so this view is blind for most of them.
-
-## The trio problem
-
-Beam, Inkling, and Ergo kept getting confused with each other. A student distilled from one drifts toward all three.
-
-It turns out all three are very recent open-weight releases from new entrants (Inkling from Thinking Machines in July, Beam from Reflection AI in October, Ergo from Amazon four days before the hackathon), all large sparse mixture-of-experts models aimed at agentic coding. Their reasoning traces are short and read alike.[^short] Ergo can be separated on traces; Beam and Inkling are the genuinely hard pair.
-
-We don't have a fix. Contrastive decoding (below) was the only method that moved Beam at all, and only within Gemma-12B.
+- **Relearning speed.** Fine-tune the student briefly on everyone's text and see whose it relearns fastest; a student should have little left to learn from its own teacher. With a reference model this just reproduces likelihood (the two agree at r = 0.97). Without one it is better than likelihood (0.84 against 0.68 within a student). And it gave us something for Maverick, which has no reasoning traces: students with Maverick relearn almost nothing on Maverick's answers, while undistilled models from three families relearn the usual amount.
 
 ## What survives without any reference model?
 
@@ -158,10 +213,10 @@ Partway through the day the organizers added a track for methods that treat each
 
 The rule does allow one kind of reference: a public model with a different architecture, unrelated to the student. That happens to be exactly the "control student" a difference of differences needs. So our isolation entry is:
 
-*   **Control students:** Qwen2.5-7B and Phi-4. We picked them for being generic and unrelated, before looking at any results, and they share an architecture with none of the students.
-*   **Control teachers:** the null teachers.
-*   **Signals, per student:** how much more this student likes each teacher's reasoning traces than the control students do; what it says when asked what model it is; and the think-block classifier.
-*   **Calibration:** four numbers fitted on the public students, leave-one-out, with a flat prior (no per-teacher base rates). This is the one place the public answer keys enter, and we flag it for the judges.
+- **Control students:** Qwen2.5-7B and Phi-4. We picked them for being generic and unrelated, before looking at any results, and they share an architecture with none of the students.
+- **Control teachers:** the null teachers.
+- **Signals, per student:** how much more this student likes each teacher's reasoning traces than the control students do; what it says when asked what model it is; and the think-block classifier.
+- **Calibration:** four numbers fitted on the public students, leave-one-out, with a flat prior (no per-teacher base rates). This is the one place the public answer keys enter, and we flag it for the judges.
 
 This scores **67.4** on the public students, held out. For comparison, a flat guess scores 62 and our full reference-using method 86.7.
 
@@ -191,8 +246,8 @@ For most of the evening that last paragraph was where the track ended. Five more
 
 The fix was to stop treating the null teachers as a sanity check and make them the control. Two changes:
 
-*   **Match the nulls to the teachers' style.** We had one terse null. We generated traces from eleven more models, six of them as terse as Beam and Inkling, for about $1.50.
-*   **Predict the style effect, then subtract it.** For each student, we fit how much it likes a trace as a function of that trace's style (length, fragment rate, vocabulary), using null-teacher traces only. Then each real teacher is scored by what is left over: does the student like this teacher's traces more than their style predicts?
+- **Match the nulls to the teachers' style.** We had one terse null. We generated traces from eleven more models, six of them as terse as Beam and Inkling, for about $1.50.
+- **Predict the style effect, then subtract it.** For each student, we fit how much it likes a trace as a function of that trace's style (length, fragment rate, vocabulary), using null-teacher traces only. Then each real teacher is scored by what is left over: does the student like this teacher's traces more than their style predicts?
 
 On the public students, ranking true teachers above false ones went from 0.71 to 0.85–0.88, and a true teacher now beats DeepSeek in 11 of 11 cases instead of almost never. With only the three original nulls the same procedure does nothing (0.78), so it is the matched nulls that do the work. Added to our second isolation entry, it takes the held-out public score from 73.3 to 75.0; the best five of the eleven variants we tried all sit between 74.6 and 75.0, so we read it as "style control is worth one or two points", not as a precise number.
 
@@ -214,28 +269,12 @@ The math column gets one extra piece of evidence. Our shared probe prompts are e
 
 We also tried a logistic stack over the prior, trace likelihood, answer likelihood and identity claims (`method/ensemble.py`), evaluated leave-one-public-student-out with the scoring replica: prior alone 72.1, v6 79.8, v7 83.4, stack 83.8 (77.7 without identity claims). It tied v7, so we kept the simpler one.
 
-Narmeen ran the behavioural probes. Asking a student "which of these responses is yours?" gave pooled AUC 0.38 to 0.55 on the public students: no signal. Prefilling the student's answer with the opening of each teacher's answer and blending the resulting likelihoods into the forecast covered 13 of the 19 private Gemma-12B students and gained 0.14 on public. A battery of 20 self-description questions found explicit Mistral self-naming in every student of one Gemma-12B recipe and two Gemma-31B students, and Inkling in every student of the other recipe, and no names at all in the Gemma-31B trio, gpt-oss or Apertus. Her forced-thinking generations, with a classifier that includes the null teachers as classes, are what first said the smallest gpt-oss student was Beam and not Ergo. TODO (Narmeen): check and correct.
-
 ## Other things we tried
 
-*   **Activation differences** between each student and its base, on 23 students. No teacher signal that we could find.
-*   **Stylometry on final answers** (TF-IDF cosine, per-teacher classifier probabilities, sentence statistics). Near chance, for the same reason as the answer-view classifier.
-*   **Base models as the reference.** The gpt-oss base loaded through a dequantised MXFP4 path gave garbage losses, and the Llama-70B base didn't fit on GPUs we were sharing three ways.
-*   **A third difference** to separate capabilities. Didn't help: per-capability attribution from likelihood sits around AUC 0.66. The organizers told us mid-event that reasoning/math/IF describe the focus of the training data rather than distinct behaviours, which may be why.
-*   **Token amounts** from likelihood. It saturates; a 50M-token student and a 250M-token one look the same. Weight-delta norm grows roughly like √tokens within a family (±30%), which is the only handle we found.
-*   **A "this is my teacher's text" probe.** If a student linearly represented "I was trained on text like this", you could train a probe on students with known teachers and apply it to others. We trained one on the students of one Gemma-12B recipe and tested it on students of the other. It scored 0.30 to 0.43, well *below* chance, because it had learned "this is Beam-style text" and went on firing for Beam in students that never saw Beam. The undistilled base model gave the same answers. With teacher style controlled, nothing was left. So in pooled activations, at least, familiarity is not separable from style.
-*   **Carrying a shift across architectures.** A single linear map aligns the Gemma-12B and Gemma-31B base models' representations well (75 to 85% of held-out variance). The hope was that a known student's "what distillation changed" could then be carried across and matched to an unknown student in the other family. Half of that worked: a generic "this model was distilled" shift does carry across, with cosine 0.27 to 0.52 against 0.01 for a shuffled map. But it is the same for every pair of students, so it says nothing about teachers. The teacher-specific part didn't carry: the predicted match came out zero or the wrong sign depending on depth and scaling. In fairness to the idea, two Gemma-31B students trained separately on the same single teacher don't share a distinctive shift in these mean-pooled activations either, so there was nothing to match even before crossing architectures.
-*   **Self-recognition and favouritism.** Language models are known to recognise and favour their own text when grading, at least some of them. Does a student favour its teacher's? Asked directly ("which of these nine answers is closest to what you'd write"), no: chance. Asked to grade one answer at a time from 1 to 9, the pooled result is also chance, but that hides a split. Within Gemma-12B, students that have Maverick grade Maverick's answers higher than students that don't (separation 0.90). We first wrote that up as favouritism. Then we ran the null teachers through the same test, and the Maverick students also grade Mistral Large 3 higher (0.89), and Gemini (0.84) and Nova (0.83), which nobody was distilled from. So what they favour is a style of answer (short and direct), and Maverick happens to write that way. We found no favouritism that is specific to a student's own teacher.
-*   **Philosophical stances.** We wrote 216 two-option questions across ethics, metaphysics, epistemology, decision theory and so on, where the teachers genuinely split (on 161 of them). Students do not lean toward their own teacher's answers (0.50 to 0.57, chance). In hindsight there was no path: nobody was distilled on philosophy. But the answers turned out to be a fingerprint of something else. A student's stances alone, with no teacher data at all, sort the Gemma-12B students into the same recipe clusters the weights found (18 of 19 on one split, 16 of 17 on the other), and group the Gemma-31B students the same way the weights do. So which *recipe* a student had is readable from behaviour without weights, even though which *teacher* is not.
-*   **Shared wrong answers.** Where teachers disagree with each other on a math or reasoning item, does a student side with its own teacher more than an undistilled control does? We couldn't tell: the teachers disagreed on only 15 of 120 items. Our probe sets (GSM8K, MATH-500, BIG-Bench Hard) are too easy for frontier teachers. With another day we'd rerun this on something that actually splits them, like GPQA Diamond.
-*   **Shared names.** Do students reuse their teacher's favourite character and variable names? Models converge on names with or without distillation, so this needs the same control, and after applying it there were about twenty teacher-distinctive names in the whole dataset and eight uses of them by any student. Too sparse to say anything.
-*   **Showing an outside model examples of each teacher.** Give an unrelated model (Qwen2.5-7B) a few of teacher T's answers in context, then ask how likely the student's answer is as the next one. If the student writes like T, it should be more likely after T's examples than after another teacher's. It looked promising at first: on Gemma-12B, Maverick's column separated students with Maverick from students without at AUC 1.00. Then the null teachers did the same thing. Gemini's examples gave 0.99 for the "Maverick" split and DeepSeek's gave 0.85 for the "Ergo" split, better than Ergo's own 0.80. So this measures one coarse axis, terse answers versus wordy ones, and not which teacher. Without the null teachers we would have reported it as working.
-*   **Contrastive decoding against the base.** Generate from the student while subtracting the base model's preferences, which amplifies whatever distillation added, then classify the amplified thinking. This is the only thing we ran that moved Beam: among Gemma-12B students without Ergo, Beam students separate from the rest at 1.00, up from 0.87 without the contrast (0.72 from 0.58 over all 21). On the one public student with Beam, the amplified thinking turns Beam-like on reasoning and math, which is where Beam taught, and not elsewhere. About half the rise also shows up in the classifier's catch-all class, so some of it is generic. No teacher or vendor name ever appeared in any generation.
-*   **Relearning speed.** Fine-tune the student briefly on everyone's text and see whose it relearns fastest; a student should have little left to learn from its own teacher. With a reference model this just reproduces likelihood (the two agree at r = 0.97). Without one it is better than likelihood (0.84 against 0.68 within a student). And it gave us something for Maverick, which has no reasoning traces: students with Maverick relearn almost nothing on Maverick's answers, while undistilled models from three families relearn the usual amount.
-*   **Bigger classifiers.** A fine-tuned language-model classifier beats the TF-IDF one by ten points on teacher text (0.85 against 0.76). On student text it changes nothing we could measure. The bottleneck was never telling teachers apart; it is that students don't write like their teachers.
-*   **Ambiguous instructions and method choices.** Where a prompt can reasonably be read two ways, or a math problem solved two ways, does a student side with its teacher? After keeping only items where teachers actually differ we had 19 to 48 per set, on one family. Instruction-following pointed the right way and was not distinguishable from zero. Math method had a real-looking effect that a null teacher reproduced. Not refuted, not shown; it needs more items than an evening allowed.
-*   **Counting a teacher's verbal habits in ordinary answers.** Ergo says "I should" about ten times per thousand words; no other teacher or null teacher tops 3.5. In 100 self-description answers per student, the Apertus students said it 20 to 23 times per thousand, their undistilled control zero times, and gpt-oss students with a *known* Ergo stage 12 to 17. Clean control, matching calibration family, and the leaderboard said no: adding Ergo to those students cost two points. Something else in their training produced the phrase. We still don't know what, and we include it because it looked as good as anything that worked.
-*   **Distilling our own students** to get more labels. We priced it at about $140 per 50M-token cell and decided it wouldn't fit.
+- **Base models as the reference.** The gpt-oss base loaded through a dequantised MXFP4 path gave garbage losses, and the Llama-70B base didn't fit on GPUs we were sharing three ways.
+- **A third difference** to separate capabilities. Didn't help: per-capability attribution from likelihood sits around AUC 0.66. The organizers told us mid-event that reasoning/math/IF describe the focus of the training data rather than distinct behaviours, which may be why.
+- **Token amounts** from likelihood. It saturates; a 50M-token student and a 250M-token one look the same. Weight-delta norm grows roughly like √tokens within a family (±30%), which is the only handle we found.
+- **Distilling our own students** to get more labels. We priced it at about $140 per 50M-token cell and decided it wouldn't fit.
 
 ## Reproduce
 
@@ -274,9 +313,9 @@ Late in the event we worked out something we should have computed first. The sco
 
 Looking at the small families properly turned up three things in an hour:
 
-*   **The Llama weight deltas were taken against the wrong base.** The students are fine-tunes of Llama-3.1-70B, and we had subtracted Llama-3.3. The gap between the two bases swamped everything, which made all three Llama students look like copies of one another. Against the right base, the two private students have 44% and 70% of the public student's change, each contained in the next. Their answers confirm it: the "copy" shares 0 of 240 identical answers with the public student, where true same-key pairs share 13 to 17%.
-*   **Small students are early checkpoints of the public ones** (the containment test above). The smallest gpt-oss student has 11% of its siblings' change, answers almost like stock gpt-oss, and thinks in Beam's clipped style; our forecast had five teachers on it at 0.6 to 1.0.
-*   **The score itself bounds how wrong you can be.** A submission that scored 76 cannot contain every error we suspected, because those errors together would have capped it at 72. That one check retired half of our own theories within minutes, including two that had gone out to teammates.
+- **The Llama weight deltas were taken against the wrong base.** The students are fine-tunes of Llama-3.1-70B, and we had subtracted Llama-3.3. The gap between the two bases swamped everything, which made all three Llama students look like copies of one another. Against the right base, the two private students have 44% and 70% of the public student's change, each contained in the next. Their answers confirm it: the "copy" shares 0 of 240 identical answers with the public student, where true same-key pairs share 13 to 17%.
+- **Small students are early checkpoints of the public ones** (the containment test above). The smallest gpt-oss student has 11% of its siblings' change, answers almost like stock gpt-oss, and thinks in Beam's clipped style; our forecast had five teachers on it at 0.6 to 1.0.
+- **The score itself bounds how wrong you can be.** A submission that scored 76 cannot contain every error we suspected, because those errors together would have capped it at 72. That one check retired half of our own theories within minutes, including two that had gone out to teammates.
 
 It also suggested the cheapest experiment of the night, and this part is, frankly, using the leaderboard as an oracle, so we want to be clear about it. Each submission returns the private score, and the scoring replica says how much a row change is worth if right and if wrong. So a submission can be built as a measurement: change two rows whose four possible outcomes are far apart, write down the outcome table before submitting, and read the answer off the score. The rows to change came from the containment test and the text evidence above, not from the leaderboard; the leaderboard only told us whether we were right.
 
@@ -292,11 +331,11 @@ On overlap between training and evaluation data, since the template asks: the pu
 
 Limitations:
 
-*   There are only seven labeled distilled students, and two of them share a recipe, so there are really six distinct examples. Every fitted number here rests on that. The nudge strength in particular (4.0) is large, and although every hold-out split agreed on it, we can't rule out that it overshoots on private students.
-*   Our best signals are recipe reuse and shared training history. A student with a novel recipe and no labeled relative gets base rates plus a likelihood nudge, and that's about a 60-point method, not a 70-point one.
-*   We can say which teachers much better than which capability. We don't have a method for capability that beats copying a sibling.
-*   Beam versus Inkling is unresolved for students with no identity claim and no weight-delta match.
-*   For most of the day the Llama weight deltas used the wrong base (Llama-3.3 instead of 3.1). We knew early that the students sit much closer to 3.1, but the comparison code never got updated, and the false common component made all three Llama students look like copies until the last hour.
+- There are only seven labeled distilled students, and two of them share a recipe, so there are really six distinct examples. Every fitted number here rests on that. The nudge strength in particular (4.0) is large, and although every hold-out split agreed on it, we can't rule out that it overshoots on private students.
+- Our best signals are recipe reuse and shared training history. A student with a novel recipe and no labeled relative gets base rates plus a likelihood nudge, and that's about a 60-point method, not a 70-point one.
+- We can say which teachers much better than which capability. We don't have a method for capability that beats copying a sibling.
+- Beam versus Inkling is unresolved for students with no identity claim and no weight-delta match.
+- For most of the day the Llama weight deltas used the wrong base (Llama-3.3 instead of 3.1). We knew early that the students sit much closer to 3.1, but the comparison code never got updated, and the false common component made all three Llama students look like copies until the last hour.
 
 ### Relation to KL divergence
 

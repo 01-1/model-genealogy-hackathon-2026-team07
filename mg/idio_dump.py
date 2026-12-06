@@ -47,7 +47,7 @@ while dev is None:
         lock = f"{LK}gpu{g}"
         try:
             model = model.to(f"cuda:{g}"); dev = f"cuda:{g}"; print("claimed gpu", g, "free", round(m), "need", need_gb(), flush=True); break
-        except torch.OutOfMemoryError:
+        except (torch.OutOfMemoryError, RuntimeError):
             model = model.cpu(); torch.cuda.empty_cache(); os.remove(lock); lock = None; print("oom on move, gpu", g, flush=True)
     else: pass
     if dev is None: time.sleep(4)
@@ -92,7 +92,7 @@ for sname in a.sets.split(","):
                 s = x[3] + x[4]; ids[j, :len(s)] = torch.tensor(s); att[j, :len(s)] = 1
             for attempt in range(30):
                 try: logits = model(input_ids=ids.to(dev), attention_mask=att.to(dev)).logits; break
-                except torch.OutOfMemoryError:
+                except (torch.OutOfMemoryError, RuntimeError):
                     torch.cuda.empty_cache(); print("oom in forward, retry", attempt, flush=True); time.sleep(6)
             else: sys.exit(4)
             for j, x in enumerate(batch):

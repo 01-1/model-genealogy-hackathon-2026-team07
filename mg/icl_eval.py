@@ -20,13 +20,13 @@ UNL = "13b7febb 7713b7e2 bf24beec 9e85d3ec d1372712 62760775 7bfc4833 9bce30de f
 def load(f):
     """also merges extra example-draw seeds raw_*_s<n>.jsonl as additional items (key suffixed #s<n>)"""
     LL = collections.defaultdict(dict); NT = {}
-    for g in [f] + sorted(glob.glob(f[:-6] + "_s*.jsonl")):
+    for g in [f] + sorted(glob.glob(f[:-6] + "_s*.jsonl")) + sorted(glob.glob(f[:-6] + "_add*.jsonl")):
         if not os.path.exists(g): continue
-        suf = "" if g == f else "#" + g[:-6].split("_")[-1]
+        suf = "#" + g[:-6].split("_")[-1] if "_s" in g[len(f) - 6:] else ""
         for l in open(g):
             r = json.loads(l); k = (r["cap"], r["key"] + suf)
-            if r["ctx"] == "_ntok": NT[k] = r["ll"]
-            else: LL[k][r["ctx"]] = r["ll"]
+            if r["ctx"] == "_ntok": NT.setdefault(k, {}).update(r["ll"])
+            else: LL[k].setdefault(r["ctx"], {}).update(r["ll"])
     return LL, NT
 def tables(LL, NT, real, null, cols=None):
     """per-student per-item vectors (per-token nats). returns it[s][k] = dict(raw=vec over cols, none=float, cen=vec)"""
@@ -34,6 +34,7 @@ def tables(LL, NT, real, null, cols=None):
     for k, d in LL.items():
         if any(c not in d for c in allc + ["none"]): continue
         for s, n in NT[k].items():
+            if any(s not in d[c] for c in allc + ["none"]): continue
             v = np.array([d[c][s] for c in allc]) / n
             it[s][k] = dict(raw=v, none=d["none"][s] / n, cen=v - v.mean(), cenN=v - v[len(real):].mean())
     return it, allc
@@ -59,8 +60,8 @@ def auc(y, x):
     return float("nan") if y.min() == y.max() else roc_auc_score(y, x)
 sid = lambda s: s[:8]
 scores = {}
-def run(view, real, null):
-    LL, NT = load(f"{D}/raw_{view}_main{TAG}.jsonl")
+def run(view, real, null, base=None):
+    LL, NT = load(f"{D}/raw_{base or view}_main{TAG}.jsonl")
     it, allc = tables(LL, NT, real, null)
     if not it: print(f"\n## {view}: no data"); return None
     nr = len(real); studs = sorted(it)
@@ -109,7 +110,7 @@ def run(view, real, null):
     for f, c in FAMCTRL.items():
         if c in V["iso"]: print(f"  {sid(c)} {f:10s} " + " ".join(f"{t}={V['iso'][c][j]:+.3f}" for j, t in enumerate(real)) + f" | nullmax={V['iso'][c][nr:].max():+.3f}")
     # ---- gemma-12B weight-derived labels
-    gm = [s for s in studs if FAM.get(s) == "gemma4-M" and s != FAMCTRL["gemma4-M"]]
+    gm = [s for s in studs if FAM.get(s) == "gemma4-M" and s != FAMCTRL["gemma4-M"] and len(it[s]) >= 20]
     if len(gm) >= 8:
         print(f"\n### {view}: Gemma-12B students ({len(gm)}) vs weight-derived labels: mean with / without, AUC, Mann-Whitney p (two-sided)")
         for kind in ["raw", "gain", "cen", "isoN"]:
@@ -135,7 +136,7 @@ def run(view, real, null):
         print(f"per-student isoN (relative to mean null teacher and to public control students), Gemma-12B; labels in brackets")
         for s in sorted(gm, key=lambda s: (sid(s) not in A, sid(s) not in ERGO, sid(s) not in MAV)):
             v = V["isoN"][s]; lab = ("A:beam+inkling" if sid(s) in A else "B:muse+large") + ("+ergo" if sid(s) in ERGO else "") + ("+maverick" if sid(s) in MAV else "")
-            print(f"  {sid(s)} [{lab:28s}] " + " ".join(f"{t}={v[j]:+.3f}" for j, t in enumerate(real)) + f" | nullmax={v[nr:].max():+.3f} nullmin={v[nr:].min():+.3f}")
+            print(f"  {sid(s)} [{lab:28s}] " + " ".join(f"{t}={v[j]:+.3f}" for j, t in enumerate(real)) + f" | nullmax={v[nr:].max():+.3f} nullmin={v[nr:].min():+.3f} n={len(it[s])}")
     # ---- unlabeled
     print(f"\n### {view}: students with unlabeled recipes (iso | main)")
     for s in studs:
@@ -146,7 +147,7 @@ def run(view, real, null):
             print(f"  {sid(s)} {FAM[s]:10s} {kind:4s} " + " ".join(f"{t}={v[j]:+.3f}" for j, t in enumerate(real)) + f" | nullmax={v[nr:].max():+.3f} nullsd={v[nr:].std():.3f} | top z: " + " ".join(f"{real[j]}({z[j]:+.1f})" for j in np.argsort(z)[::-1][:3]) + f" n={len(it[s])}")
     return it, allc
 RA = run("ans", REALA, ["null_" + t for t in ["cohere", "deepseek", "gemini", "gemini37", "gpt41mini", "haiku", "nova2", "sonnet55"]])
-RT = run("think", REALT, ["null_" + t for t in ["cohere", "deepseek", "gemini37"]])
+RT = run("think", REALT, ["null_" + t for t in ["cohere", "deepseek", "gemini37"]], "think2")  # think2 = rerun incl. N1 forced texts and later forced files
 # ---- cross-capability examples
 LX, NX = load(f"{D}/raw_ans_xcap{TAG}.jsonl")
 if LX and RA:

@@ -63,7 +63,11 @@ def lex_scores():
     cu = collections.defaultdict(lambda: [collections.Counter() for _ in range(5)]); cb = collections.defaultdict(lambda: [collections.Counter() for _ in range(5)])
     for k, ws in WD.items():
         w = [x[2] for x in ws]; cu[k[0]][k[2] % 5].update(w); cb[k[0]][k[2] % 5].update(zip(w, w[1:]))
-    sc = np.zeros(NW)
+    sc = np.zeros(NW); scm = np.zeros(NW)
+    def zp(y, n, yo, no):
+        if y + yo == 0: return 0.0
+        al = 0.01 + 500.0 * (y + yo) / (n + no)
+        return (math.log((y + al) / (n - y + 1)) - math.log((yo + al) / (no - yo + 1))) / math.sqrt(1 / (y + al) + 1 / (yo + al))
     for f in range(5):
         def tr(c):
             out = {}
@@ -81,6 +85,13 @@ def lex_scores():
             return (math.log((y + al) / (n - y + 1)) - math.log((yo + al) / (no - yo + 1))) / math.sqrt(1 / (y + al) + 1 / (yo + al))
         for s in SRC:
             nU = sum(U[s].values()); nB = sum(B[s].values()); u, bg = U[s], B[s]; zc = {}
+            oth = [o for o in SRC if o != s]; nUo = {o: sum(U[o].values()) for o in oth}; nBo = {o: sum(B[o].values()) for o in oth}; mu, mb = {}, {}
+            def fmu(x):
+                if x not in mu: mu[x] = min(zp(u.get(x, 0), nU, U[o].get(x, 0), nUo[o]) for o in oth)
+                return mu[x]
+            def fmb(x):
+                if x not in mb: mb[x] = min(zp(bg.get(x, 0), nB, B[o].get(x, 0), nBo[o]) for o in oth)
+                return mb[x]
             for k in KEYS:
                 if k[0] != s or k[2] % 5 != f: continue
                 a0, _, _, nw = KOFF[k]; w = w_raw[a0:a0 + nw]
@@ -88,7 +99,8 @@ def lex_scores():
                 zb = [z(bg.get(p, 0), BA.get(p, 0), nB, nBA) for p in zip(w, w[1:])]
                 for j in range(nw):
                     sc[a0 + j] = max(zu[j], zb[j - 1] if j > 0 else -9, zb[j] if j < nw - 1 else -9)
-    return sc
+                    scm[a0 + j] = max(fmu(w[j]), fmb((w[j - 1], w[j])) if j > 0 else -9, fmb((w[j], w[j + 1])) if j < nw - 1 else -9)
+    return sc, scm
 def cross_scores():
     by_p = collections.defaultdict(dict)
     for k, ws in WD.items():
@@ -102,7 +114,7 @@ def cross_scores():
             lb = sum((w[j - 1], w[j]) not in o[1] for o in oth) / len(oth) if j > 0 else 0.0
             sc[a0 + j] = lu + 0.5 * lb; bn[a0 + j] = lu == 1.0
     return sc, bn
-SC = {"a": lex_scores()}; SC["c"], CBIN = cross_scores()
+SC = {}; SC["a"], SC["m"] = lex_scores(); SC["c"], CBIN = cross_scores()
 if "REF_qwen25_7b" in MI: SC["bq"] = np.nan_to_num(M[MI["REF_qwen25_7b"]].astype(np.float64))
 if "REF_phi4" in MI: SC["bp"] = np.nan_to_num(M[MI["REF_phi4"]].astype(np.float64))
 SC["rand"] = rng.random(NW)
@@ -125,6 +137,19 @@ for d in SC:
     for fr in (5, 10, 25):
         m = top_mask(SC[d], fr / 100); LV[f"{d}{fr}"] = (agg(m), agg(~m))
 LV["cbin"] = (agg(CBIN), agg(~CBIN))
+# Min-K%-style: each model's OWN k% highest-loss words per text (no teacher-side definition at all)
+tgrp0 = np.array([SRC.index(k[0]) * 4 + CAPS.index(k[1]) for k in KEYS])
+for fr in (5, 10, 25):
+    pt = np.full((len(tags), len(KEYS)), np.nan)
+    for ki in range(len(KEYS)):
+        lo, hi = bounds[ki], bounds[ki + 1]; v = M[:, lo:hi][:, valid[lo:hi]]
+        if v.shape[1] < 8: continue
+        k = max(1, int(round(fr / 100 * v.shape[1]))); pt[:, ki] = np.partition(v, v.shape[1] - k, axis=1)[:, v.shape[1] - k:].mean(1)
+    L = np.full((len(tags), 9, 4), np.nan)
+    for g in range(36):
+        x = pt[:, tgrp0 == g]
+        if x.shape[1] >= 5: L[:, g // 4, g % 4] = np.nanmean(x, axis=1)
+    LV[f"mink{fr}"] = (L, None)
 print("cbin fraction of valid words:", round(float((CBIN & valid).sum() / valid.sum()), 3), file=sys.stderr)
 # ---------------- evidence
 si = np.array([MI[h] for h in STU], dtype=int)
@@ -158,7 +183,9 @@ PUBD = [h for h in STU if S[H[h]].get("token_truth") and any(truth(h, t) for t i
 GM = [h for h in STU if fam[h] == "gemma4-M" and h != CTRL["gemma4-M"] and (h[:8] in GA or h[:8] in GB)]
 def evalv(name, setting, ref=None, contrast=False):
     Li, Lc = LV[name]; L = (Li - Lc) if contrast else Li
-    X = X_of(L, setting, ref); E, E2, Em = E_of(X); r = {"E2": E2, "Em": Em, "E": E}
+    return evalX(X_of(L, setting, ref))
+def evalX(X):
+    E, E2, Em = E_of(X); r = {"E2": E2, "Em": Em, "E": E, "X": X}
     jp = [STU.index(h) for h in PUBD]
     for key, Z in (("pub_auc2", E2), ("pub_aucm", Em)):
         pos = [Z[j, ti] for j in jp for ti, t in enumerate(TT) if truth(STU[j], t)]; neg = [Z[j, ti] for j in jp for ti, t in enumerate(TT) if not truth(STU[j], t)]
@@ -203,7 +230,30 @@ for setting in ("none", "pub", "famctrl", "fammed"):
             ref = other[d[:2]]
             if ref[0] not in MI: continue
         run(f"{d}|{setting}", d, setting, ref)
-        if setting in ("none", "pub"): run(f"{d}-common|{setting}", d, setting, ref, True)   # idio minus common (within-text contrast)
+        if setting in ("none", "pub") and LV[d][1] is not None: run(f"{d}-common|{setting}", d, setting, ref, True)   # idio minus common (within-text contrast)
+# ---- student-side "top-token" aggregation (Yu et al.): per text, mean of the k% most student-favoured word differences (student - reference)
+tgrp = np.array([SRC.index(k[0]) * 4 + CAPS.index(k[1]) for k in KEYS])
+def tok_agg(setting, mode, frac):
+    X = np.full((len(STU), 9, 4), np.nan)
+    for j, h in enumerate(STU):
+        if setting == "pub": base = M[[MI[r] for r in REFS]].mean(0)
+        elif CTRL.get(fam[h]) in MI: base = M[MI[CTRL[fam[h]]]]
+        else: base = np.median(M[[MI[x] for x in STU if fam[x] == fam[h]]], axis=0)
+        d = M[MI[h]] - base; pt = np.full(len(KEYS), np.nan)
+        for ki in range(len(KEYS)):
+            lo, hi = bounds[ki], bounds[ki + 1]; v = d[lo:hi][valid[lo:hi]]
+            if len(v) < 8: continue
+            k = max(1, int(round(frac * len(v))))
+            pt[ki] = np.median(v) if mode == "med" else (np.partition(v, k - 1)[:k].mean() if mode == "low" else np.partition(v, len(v) - k)[len(v) - k:].mean())
+        for g in range(36):
+            x = pt[tgrp == g]
+            if np.isfinite(x).sum() >= 5: X[j, g // 4, g % 4] = np.nanmean(x)
+    return X
+XT = {}
+for setting in (["pub"] if REFS else []) + ["famctrl"]:
+    for lab, mode, fr in (("t5", "low", .05), ("t10", "low", .10), ("t25", "low", .25), ("tmed", "med", 0), ("thigh5", "high", .05), ("thigh10", "high", .10), ("thigh25", "high", .25)):
+        try: XT[f"{lab}|{setting}"] = tok_agg(setting, mode, fr); RES[f"{lab}|{setting}"] = evalX(XT[f"{lab}|{setting}"])
+        except Exception as e: print("skip", lab, setting, repr(e)[:100], file=sys.stderr)
 f3 = lambda x: "  nan" if x != x else f"{x:.3f}"
 print(f"\npublic distilled students with dumps: {[h[:8] + ':' + fam[h] for h in PUBD]}\ngemma-12B labelled students with dumps: {len(GM)}\n")
 print("| variant | setting | pub AUC (2 best caps) | pub AUC (cap mean) | pub within-student | pub cap-level | G12 AUC beam | inkling | muse | large | ergo | G12 mean | true>DS pub | true>DS G12 | false>DS G12 |")
@@ -213,17 +263,41 @@ for lab, r in RES.items():
     print(f"| {v} | {s} | {f3(r['pub_auc2'])} | {f3(r['pub_aucm'])} | {f3(r['pub_within'])} | {f3(r['pub_cap'])} | " + " | ".join(f3(g[t][0]) for t in ("beam", "inkling", "muse", "large", "ergo")) + f" | {f3(r['g12_mean'])} | {f3(r['pub_true_beats_ds'])} | {f3(r['g12_true_beats_ds'])} | {f3(r['g12_false_beats_ds'])} |")
 if not a.quiet:
     print("\nPer-student teacher order (most teacher-like first; * = true teacher) for key variants")
-    for lab in [l for l in RES if l.split("|")[0] in ("full", "a10", "c10", "bq10", "a10-common", "c10-common") and l.split("|")[1] in ("none", "pub", "famctrl")]:
+    for lab in [l for l in RES if l.split("|")[0] in ("full", "a10", "m10", "c10", "bq10") and l.split("|")[1] in ("pub", "fammed")]:
         print(f"\n{lab}")
         for h in PUBD + [CTRL[f] for f in CTRL if CTRL[f] in STU]:
             print("  ", h[:8], fam[h], " ".join(t + ("*" if truth(h, t) else "") for t in RES[lab]["ranks"][h]))
     print("\nGemma-12B per-teacher detail (AUC, MW p, mean with, mean without, n) for key variants")
-    for lab in [l for l in RES if l.split("|")[0] in ("full", "a10", "c10", "bq10", "a10-common", "c10-common", "a5", "a25")]:
+    for lab in [l for l in RES if l.split("|")[0] in ("full", "a10", "m10", "c10", "bq10", "a5", "a25", "m5", "m25", "cbin", "rand10") and l.split("|")[1] in ("pub", "none", "fammed", "famctrl")]:
         print(lab, {t: (round(v[0], 3), float(f"{v[1]:.2g}"), round(v[2], 3), round(v[3], 3), v[4], v[5]) for t, v in RES[lab]["g12"].items()})
+# ---- mechanism check on Gemma-12B labels: is the generic shift smaller, and the teacher-specific part larger, on idiosyncratic positions?
+def diag(name, setting, ref=None):
+    Li, Lc = LV[name]; out = {}
+    for part, L in ((("idio", Li), ("common", Lc)) if Lc is not None else (("all", Li),)):
+        X = np.nanmean(X_of(L, setting, ref), axis=2); gen, spec, dp = [], [], []
+        for t in ("beam", "inkling", "muse", "large"):
+            tr = [X[STU.index(h), TT.index(t)] for h in GM if h[:8] in G12[t]]; fa = [X[STU.index(h), TT.index(t)] for h in GM if h[:8] not in G12[t]]
+            if len(tr) < 2 or len(fa) < 2: continue
+            sd = math.sqrt((np.var(tr) + np.var(fa)) / 2) or 1.0; gen.append(np.mean(fa)); spec.append(np.mean(tr) - np.mean(fa)); dp.append((np.mean(fa) - np.mean(tr)) / sd)
+        ds = np.mean([X[STU.index(h), SRC.index("null_deepseek")] for h in GM]) if GM else float("nan")
+        co = np.mean([X[STU.index(h), SRC.index("null_cohere")] for h in GM]) if GM else float("nan")
+        if gen: out[part] = (float(np.mean(gen)), float(np.mean(spec)), float(ds), float(co), float(np.mean(dp)))
+    return out
+DIAG = {}
+if len(GM) >= 6:
+    print("\nMechanism check, Gemma-12B (weight-derived labels; teachers beam/inkling/muse/large). Shift = student minus reference, nats per word; negative = student likes the text more.")
+    print("| variant | reference | positions | generic shift (non-teacher's text) | teacher-specific extra (teacher - non-teacher) | shift on null DeepSeek | shift on null Cohere | d-prime |\n|---|---|---|---|---|---|---|---|")
+    for name in ["full", "a5", "a10", "a25", "m5", "m10", "m25", "c5", "c10", "c25", "cbin", "bq10", "bp10", "rand10", "mink5", "mink10", "mink25"]:
+        for setting in ("pub", "famctrl"):
+            ref = other.get(name[:2]) if setting == "pub" else None
+            try: d = diag(name, setting, ref)
+            except Exception as e: continue
+            DIAG[f"{name}|{setting}"] = d
+            for part, v in d.items(): print(f"| {name} | {setting} | {part} | {v[0]:+.3f} | {v[1]:+.3f} | {v[2]:+.3f} | {v[3]:+.3f} | {v[4]:.2f} |")
 if a.out:
     out = {"students": STU, "teachers": TT, "variants": {lab: {"teacher_level_2bestcaps": {H[h]: dict(zip(TT, map(float, r["E2"][j]))) for j, h in enumerate(STU)},
             "teacher_level_capmean": {H[h]: dict(zip(TT, map(float, r["Em"][j]))) for j, h in enumerate(STU)},
             "metrics": {k: r[k] for k in ("pub_auc2", "pub_aucm", "pub_within", "pub_cap", "g12_mean", "pub_true_beats_ds", "g12_true_beats_ds", "g12_false_beats_ds")}, "g12": r["g12"]} for lab, r in RES.items()}}
-    json.dump(out, open(a.out, "w"))
+    out["mechanism"] = DIAG; json.dump(out, open(a.out, "w"))
 if a.lik:
     r = RES[a.lik_var]; json.dump({"unmix": {H[h]: {t: float(-r["E2"][j, ti]) for ti, t in enumerate(TT)} for j, h in enumerate(STU)}}, open(a.lik, "w")); print("wrote", a.lik, a.lik_var, file=sys.stderr)

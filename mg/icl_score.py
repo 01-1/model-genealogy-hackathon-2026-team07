@@ -61,10 +61,10 @@ if a.view == "think":  # forced-thinking continuations (variant N0, 'a' prompt s
         if only and not any(n.startswith(o) for o in only): continue
         for l in open(f):
             r = json.loads(l)
-            if r["var"] != "N0" or r["cap"] not in CAPS: continue
-            add(r["cap"], "F" + str(int(r["i"])), AP[(r["cap"], int(r["i"]))], n, r["cont"])
+            if r["var"] not in ("N0", "N1") or r["cap"] not in CAPS: continue
+            add(r["cap"], ("F" if r["var"] == "N0" else "G") + str(int(r["i"])), AP[(r["cap"], int(r["i"]))], n, r["cont"])
 caps = a.caps.split(",")
-keys = sorted(set(k for (_, k) in items), key=lambda k: (k.startswith("F"), int(k.lstrip("F"))))
+keys = sorted(set(k for (_, k) in items), key=lambda k: (k[0] in "FG", int(k.lstrip("FG")), k[0]))
 order = [(c, k) for k in keys for c in caps if (c, k) in items]
 done = set()
 if os.path.exists(a.out):

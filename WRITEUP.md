@@ -239,10 +239,10 @@ Narmeen ran the behavioural probes. Asking a student "which of these responses i
 
 ## Reproduce
 
-- Code commit and exact command: TODO at submission. Trace scoring is `score.py --field reasoning --max-resp 512`; the forecast is `method/forecast_v6.py`.
+- Code commit and exact command: repository `main` at submission time. The main-track chain is in `method/submitted_pipeline/README.md` (`forecast_math.py --v7d --no-keys --llama-w 0.7 --g12-w 0.9 --bm 2`, then `post.py`, then `beamfix.py --beam 0.35`), followed by the row changes built with `mg/mk_tests.py`, `mg/step.py`, `mg/sharpen.py` and `mg/aplarge.py` (each test file and its md5 is listed in `NOTES_FROM_CELENE/CHANNEL.md` and `TESTS_FROM_CELENE.md`). Trace scoring is `score.py --field reasoning --max-resp 512`. The isolation entry is rebuilt by `mg/iso_build_v3.py` with the command in `NOTES_FROM_CELENE/CHANNEL.md` (01:15 and 01:49 UTC blocks). The containment test is `mg/ctrl_cmp.py` and `mg/ctrl_proj.py`.
 - Model IDs and commit revisions: students from the hackathon collection (`students.json` lists revisions). Bases: openai/gpt-oss-20b, the two public controls for Gemma, and Llama-3.1-70B-Instruct (the Llama students are much closer to 3.1 than to 3.3 in weight space).
 - Probe data, transformations, and any other data or APIs used: GSM8K, MATH-500, BIG-Bench Hard, IFEval, glaive-function-calling, 60 prompts each. Teacher and null-teacher generations through OpenRouter. `llama405` was approximated by Hermes-4-405B until the organizers removed it as a teacher. Null teachers: claude-haiku-5.5, claude-sonnet-5.5, gemini-3.5-flash-lite, gemini-3.7-flash, deepseek-v4.1-flash, nova-2-lite, gpt-4.1-mini, command-a-plus.
-- Random seeds (if applicable): TODO. Weight-delta sampling is seeded; generations used temperature 0.7 and are not reproducible token-for-token.
+- Random seeds (if applicable): seed 0 for the hard-math prompt sample and the weight-delta coordinate sample; generations used temperature 0.7 (greedy where stated) and are not reproducible token for token.
 - Hardware, runtime, and approximate cost: one 8×H100 node shared by three people for the day. Teacher generation cost $22.78; the null teachers an estimated $10 more.
 
 ## Results and limitations

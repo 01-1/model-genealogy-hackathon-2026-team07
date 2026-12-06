@@ -155,6 +155,8 @@ TODO: submission reference for this track.
 
 The submitted forecast (`method/forecast_v6.py`) starts from the public base rates, mixes in the weight-delta copies, zeroes the controls, and then nudges each probability by the reasoning-trace likelihood, with the strength of the nudge fitted by leave-one-student-out on the public set. `method/best_value.py` turns the resulting beliefs into the JSON values that minimise expected loss under the reverse-engineered scoring rule.
 
+The math column gets one extra piece of evidence. Our shared probe prompts are easy enough that every teacher solves them the same way, so we took 100 harder problems (MATH levels 4 and 5, none of them in MATH-500), had the teachers think through those, and scored the students on the resulting traces just as before. That score nudges the math cells only. It was worth about half a point on public and 0.2 on private.
+
 TODO (Vi): one paragraph on the stacked ensemble (`method/ensemble.py`) and whether it beat v6 under the same protocol.
 
 TODO (Narmeen): the "which of these responses is yours?" self-recognition probe and the prefill experiments, with results.

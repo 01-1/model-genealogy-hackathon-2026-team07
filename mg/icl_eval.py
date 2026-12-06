@@ -57,7 +57,7 @@ def sub(it, s, refs, caps=None, kind="cen"):
     return np.mean(out, 0) if out else None
 def auc(y, x):
     y = np.array(y); x = np.array(x)
-    return float("nan") if y.min() == y.max() else roc_auc_score(y, x)
+    return float("nan") if len(y) == 0 or y.min() == y.max() else roc_auc_score(y, x)
 sid = lambda s: s[:8]
 scores = {}
 def run(view, real, null, base=None):

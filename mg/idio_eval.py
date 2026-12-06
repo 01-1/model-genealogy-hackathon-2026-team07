@@ -199,7 +199,17 @@ def evalX(X):
     for t, hs in G12.items():
         ti = TT.index(t); pos = [Em[STU.index(h), ti] for h in GM if h[:8] in hs]; neg = [Em[STU.index(h), ti] for h in GM if h[:8] not in hs]
         g[t] = (auc(pos, neg), mwp(pos, neg), float(np.mean(pos)) if pos else float("nan"), float(np.mean(neg)) if neg else float("nan"), len(pos), len(neg))
-    r["g12"] = g; r["g12_mean"] = float(np.nanmean([v[0] for v in g.values()])) if GM else float("nan")
+    r["g12"] = g; r["g12_mean"] = float(np.nanmean([v[0] for v in g.values()])) if GM else float("nan"); dps = []
+    for t in ("beam", "inkling", "muse", "large"):
+        ti = TT.index(t); pos = [Em[STU.index(h), ti] for h in GM if h[:8] in G12[t]]; neg = [Em[STU.index(h), ti] for h in GM if h[:8] not in G12[t]]
+        if len(pos) > 1 and len(neg) > 1: dps.append((np.mean(neg) - np.mean(pos)) / (math.sqrt((np.var(pos) + np.var(neg)) / 2) or 1.0))
+    r["g12_dprime"] = float(np.mean(dps)) if dps else float("nan")
+    # within-student margin: (mean evidence of the student's 2 non-teachers) - (mean of its 2 teachers), in units of the null-teacher spread
+    mg = []
+    for h in GM:
+        j = STU.index(h); mine = [TT.index(t) for t in ("beam", "inkling", "muse", "large") if h[:8] in G12[t]]; notm = [TT.index(t) for t in ("beam", "inkling", "muse", "large") if h[:8] not in G12[t]]
+        mg.append(np.mean(Em[j, notm]) - np.mean(Em[j, mine]))
+    r["g12_within_correct"] = float(np.mean([m > 0 for m in mg])) if mg else float("nan")
     # generic effect: does a TRUE teacher beat null DeepSeek (uncentred X, mean over caps)?
     Xm = np.nanmean(X, axis=2); ds = SRC.index("null_deepseek"); win = []
     for h in PUBD:
@@ -256,11 +266,11 @@ for setting in (["pub"] if REFS else []) + ["famctrl"]:
         except Exception as e: print("skip", lab, setting, repr(e)[:100], file=sys.stderr)
 f3 = lambda x: "  nan" if x != x else f"{x:.3f}"
 print(f"\npublic distilled students with dumps: {[h[:8] + ':' + fam[h] for h in PUBD]}\ngemma-12B labelled students with dumps: {len(GM)}\n")
-print("| variant | setting | pub AUC (2 best caps) | pub AUC (cap mean) | pub within-student | pub cap-level | G12 AUC beam | inkling | muse | large | ergo | G12 mean | true>DS pub | true>DS G12 | false>DS G12 |")
-print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+print("| variant | setting | pub AUC (2 best caps) | pub AUC (cap mean) | pub within-student | pub cap-level | G12 AUC beam | inkling | muse | large | ergo | G12 mean | G12 d-prime | G12 own-pair beats other pair | true>DS pub | true>DS G12 | false>DS G12 |")
+print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
 for lab, r in RES.items():
     v, s = lab.split("|"); g = r["g12"]
-    print(f"| {v} | {s} | {f3(r['pub_auc2'])} | {f3(r['pub_aucm'])} | {f3(r['pub_within'])} | {f3(r['pub_cap'])} | " + " | ".join(f3(g[t][0]) for t in ("beam", "inkling", "muse", "large", "ergo")) + f" | {f3(r['g12_mean'])} | {f3(r['pub_true_beats_ds'])} | {f3(r['g12_true_beats_ds'])} | {f3(r['g12_false_beats_ds'])} |")
+    print(f"| {v} | {s} | {f3(r['pub_auc2'])} | {f3(r['pub_aucm'])} | {f3(r['pub_within'])} | {f3(r['pub_cap'])} | " + " | ".join(f3(g[t][0]) for t in ("beam", "inkling", "muse", "large", "ergo")) + f" | {f3(r['g12_mean'])} | {f3(r['g12_dprime'])} | {f3(r['g12_within_correct'])} | {f3(r['pub_true_beats_ds'])} | {f3(r['g12_true_beats_ds'])} | {f3(r['g12_false_beats_ds'])} |")
 if not a.quiet:
     print("\nPer-student teacher order (most teacher-like first; * = true teacher) for key variants")
     for lab in [l for l in RES if l.split("|")[0] in ("full", "a10", "m10", "c10", "bq10") and l.split("|")[1] in ("pub", "fammed")]:
@@ -297,7 +307,7 @@ if len(GM) >= 6:
 if a.out:
     out = {"students": STU, "teachers": TT, "variants": {lab: {"teacher_level_2bestcaps": {H[h]: dict(zip(TT, map(float, r["E2"][j]))) for j, h in enumerate(STU)},
             "teacher_level_capmean": {H[h]: dict(zip(TT, map(float, r["Em"][j]))) for j, h in enumerate(STU)},
-            "metrics": {k: r[k] for k in ("pub_auc2", "pub_aucm", "pub_within", "pub_cap", "g12_mean", "pub_true_beats_ds", "g12_true_beats_ds", "g12_false_beats_ds")}, "g12": r["g12"]} for lab, r in RES.items()}}
+            "metrics": {k: r[k] for k in ("pub_auc2", "pub_aucm", "pub_within", "pub_cap", "g12_mean", "g12_dprime", "g12_within_correct", "pub_true_beats_ds", "g12_true_beats_ds", "g12_false_beats_ds")}, "g12": r["g12"]} for lab, r in RES.items()}}
     out["mechanism"] = DIAG; json.dump(out, open(a.out, "w"))
 if a.lik:
     r = RES[a.lik_var]; json.dump({"unmix": {H[h]: {t: float(-r["E2"][j, ti]) for ti, t in enumerate(TT)} for j, h in enumerate(STU)}}, open(a.lik, "w")); print("wrote", a.lik, a.lik_var, file=sys.stderr)

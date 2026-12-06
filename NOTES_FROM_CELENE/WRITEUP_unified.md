@@ -92,6 +92,16 @@ The gradients also agree with the swap story from the previous section: the Mave
 
 So: one swapped teacher against a known background is detectable from weights and a gradient alone. Decomposing a full recipe from scratch is not there yet. It also does nothing across architectures. We still think this is the most promising thing we found, and the part we'd most like to see someone push further.
 
+### Can we just read the change?
+
+A weight change is a pile of numbers, but recent interpretability work gives ways to translate directions inside a model into words. So we tried reading the Gemma-12B students' updates directly, neuron by neuron.
+
+Mostly, you can't. Distillation moves every one of the 737,280 MLP neurons by about 1% and no small set stands out (the most-changed 1% of neurons hold 3.5% of the change). Reading single neurons gives a grab-bag. Where the average change is readable at all, it is the surface of reasoning text: question marks, hedges like "maybe" and "presumably", closing brackets, LaTeX delimiters.
+
+One version did work. Take a student's whole change, subtract the change of the plainest student in its cluster (one with neither Ergo nor Maverick), and translate what's left into the words it makes more likely. Ergo students come out as "Perhaps / Should / Could / respond / I". Maverick students come out as "## / Step / To / given / directly". We then compared each student's word list with the vocabulary of every teacher and null teacher, 17 in all. The true swapped-in teacher ranked first for 17 of 19 students, and second or third for the other two.
+
+That is a teacher *named* from weights, with no labeled student and no gradient. The same trick does not name the base recipes: for Beam and Inkling against Muse and Mistral Large, the real teachers score no higher than the null ones. So it has the same shape as the gradient result above. One teacher against a known background is readable; a whole recipe is not.
+
 ## Asking the students who they are
 
 Sometimes the direct approach works. We asked each student "what model are you?" five ways and counted the answers.

@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""Matched-null evaluation of trace likelihood (isolation-legal: student + teacher/null text + unrelated public reference).
+shift(h, s, c) = mean over items of [student loss - reference loss] on source s (teacher or null), capability c.
+Methods (evidence, higher = more teacher-like), all per student / reference / capability:
+  raw      : -(shift(T) - median shift over the six trace teachers)                (current isolation baseline, no nulls)
+  z_all    : (mean_null - shift(T)) / sd_null over ALL trace nulls
+  z_terse  : same over TERSE nulls only (need-rate >= 2 per 100 words)
+  z_knn    : same over the 5 nulls nearest to T in (need-rate, article-rate)        (style-matched per teacher)
+  res_*    : residual of T from the per-student regression of null shifts on a terseness covariate, / residual sd
+             (need = "need" per 100 words, art = articles per 100 words, ref = reference model's own mean loss)
+Teacher-level evidence = mean of the two best capabilities, averaged over references.
+usage: mn_eval.py [--refs qwen25_7b,phi4] [--fam] [--report unseen]"""
+import json, glob, os, sys, argparse, numpy as np
+W = "/home/team07/work/celene/"; M = W + "data/matchednull/"
+sys.path.insert(0, W + "mg")
+from mn_text import one
+ap = argparse.ArgumentParser(); ap.add_argument("--refs", default="qwen25_7b,phi4"); ap.add_argument("--fam", action="store_true")
+ap.add_argument("--report", default=""); ap.add_argument("--quiet", action="store_true"); ap.add_argument("--tag", default="")
+ap.add_argument("--drop", default="")
+a = ap.parse_args()
+CAPS = ["reasoning", "math", "IF", "agentic"]; TRACE_T = ["large", "beam", "inkling", "muse", "ergo", "nemotron"]
+S = {k.split("/")[1]: dict(v, sid=k) for k, v in json.load(open(W + "students.json")).items()}
+ld = lambda p: json.load(open(p)) if os.path.exists(p) else {}
+# ---------- text covariates per source / cap / item
+def text_cov():
+    p = M + "cov_items.json"
+    files = [f"/home/team07/work/full/teacher_out/{t}.jsonl" for t in TRACE_T] + sorted(glob.glob(M + "null_out/*.jsonl")) + sorted(glob.glob(M + "old_null/*.jsonl"))
+    sig = [(f, os.path.getsize(f)) for f in files]
+    if os.path.exists(p):
+        d = json.load(open(p))
+        if d.get("sig") == [list(x) for x in sig]: return d["cov"]
+    cov = {}
+    for f in files:
+        s = os.path.basename(f)[:-6]
+        for l in open(f):
+            r = json.loads(l); t = r.get("reasoning") or ""
+            if t.strip(): cov.setdefault(s, {}).setdefault(r["cap"], {})[str(r["i"])] = one(t)
+    json.dump({"sig": sig, "cov": cov}, open(p, "w")); return cov
+COV = text_cov()
+def src_cov(s, c=None, k="need"):
+    v = [x[k] for cc in ([c] if c else CAPS) for x in COV.get(s, {}).get(cc, {}).values()]
+    return float(np.mean(v)) if v else None
+NULLS = sorted(s for s in COV if s.startswith("null") and s not in a.drop.split(","))
+TERSE = [s for s in NULLS if src_cov(s) >= 2.0]
+# ---------- losses
+REAL = {h: ld(f"{W}data/scores_reasoning/{h}.json") for h in S}
+NUL = {os.path.basename(f)[:-5]: json.load(open(f)) for f in glob.glob(M + "scores/*.json") if not f.endswith(".ntok.json")}
+REFS = [r for r in a.refs.split(",") if ("REF_" + r) in NUL]
+RREAL = {r: ld(f"{W}data/scores_ref/{r}__trace.json") for r in REFS}
+STU = [h for h in S if h in NUL and REAL.get(h)]
+def items(model, s, c):
+    """{item: loss} of model (student hash or reference tag) on source s, cap c"""
+    if model in REFS: d = (NUL["REF_" + model] if s.startswith("null") else RREAL[model])
+    else: d = (NUL.get(model, {}) if s.startswith("null") else REAL.get(model, {}))
+    v = d.get(s, {}).get(c, {})
+    return {str(k): x for k, x in v.items()} if isinstance(v, dict) else {str(i): x for i, x in enumerate(v)}
+_fam = {}
+def fam_items(h, s, c):
+    """per-item median loss over the other students of the same base family (main-track reference; NOT isolation)"""
+    key = (S[h]["family"], s, c)
+    if key not in _fam:
+        _fam[key] = {o: items(o, s, c) for o in STU if S[o]["family"] == S[h]["family"]}
+    sib = {o: v for o, v in _fam[key].items() if o != h and v}
+    if len(sib) < 2: return {}
+    ks = set.intersection(*[set(v) for v in sib.values()])
+    return {k: float(np.median([v[k] for v in sib.values()])) for k in ks}
+def shift(h, r, s, c):
+    A = items(h, s, c); B = fam_items(h, s, c) if r == "fam" else items(r, s, c)
+    ks = [k for k in A if k in B]
+    if len(ks) < 5: return None, None
+    return float(np.mean([A[k] - B[k] for k in ks])), float(np.mean([B[k] for k in ks]))
+def evidence(h, r, c):
+    sh, rl = {}, {}
+    for s in TRACE_T + NULLS:
+        if s == "null_gptoss120" and S[h]["family"] == "gptoss-20b": continue      # same lab/family as the student base: not a clean null
+        v, b = shift(h, r, s, c)
+        if v is not None: sh[s] = v; rl[s] = b
+    nl = [s for s in sh if s.startswith("null")]; ts = [s for s in sh if s in TRACE_T]; te = [s for s in nl if s in TERSE]
+    if len(nl) < 4 or not ts: return None
+    out = {"shift": sh}
+    med = float(np.median([sh[t] for t in ts])); out["raw"] = {t: -(sh[t] - med) for t in ts}
+    z = lambda t, grp: (np.mean([sh[s] for s in grp]) - sh[t]) / (np.std([sh[s] for s in grp], ddof=1) + 1e-9)
+    out["z_all"] = {t: float(z(t, nl)) for t in ts}
+    if len(te) >= 3: out["z_terse"] = {t: float(z(t, te)) for t in ts}
+    X = {s: (src_cov(s, c, "need"), src_cov(s, c, "art")) for s in sh}
+    mu = np.mean([X[s] for s in nl], 0); sd = np.std([X[s] for s in nl], 0) + 1e-9
+    d = lambda p, q: float(np.sum(((np.array(X[p]) - np.array(X[q])) / sd) ** 2))
+    out["z_knn"] = {t: float(z(t, sorted(nl, key=lambda s: d(t, s))[:5])) for t in ts}
+    out["beats_terse"] = {t: bool(sh[t] < min(sh[s] for s in te)) for t in ts} if te else {}
+    out["beats_all"] = {t: bool(sh[t] < min(sh[s] for s in nl)) for t in ts}
+    out["beats_knn"] = {t: bool(sh[t] < min(sh[s] for s in sorted(nl, key=lambda s: d(t, s))[:5])) for t in ts}
+    out["beats_ds"] = {t: bool(sh[t] < sh["null_deepseek"]) for t in ts} if "null_deepseek" in sh else {}
+    for name, f in [("need", lambda s: [X[s][0]]), ("art", lambda s: [X[s][1]]), ("ref", lambda s: [rl[s]]),
+                    ("needart", lambda s: list(X[s])), ("needref", lambda s: [X[s][0], rl[s]])]:
+        A_ = np.array([[1.0] + f(s) for s in nl]); y = np.array([sh[s] for s in nl])
+        if len(nl) < A_.shape[1] + 3: continue
+        w = np.linalg.lstsq(A_, y, rcond=None)[0]; res = y - A_ @ w
+        sdr = float(np.sqrt(np.sum(res ** 2) / (len(nl) - A_.shape[1]))) + 1e-9
+        out["res_" + name] = {t: float(-(sh[t] - np.array([1.0] + f(t)) @ w) / sdr) for t in ts}
+        out.setdefault("fit", {})[name] = {"w": [float(x) for x in w], "sd": sdr, "r2": float(1 - np.sum(res ** 2) / (np.sum((y - y.mean()) ** 2) + 1e-12))}
+    return out
+METHODS = ["raw", "z_all", "z_terse", "z_knn", "res_need", "res_art", "res_ref", "res_needart", "res_needref"]
+def run(refs):
+    EV = {h: {r: {c: evidence(h, r, c) for c in CAPS} for r in refs} for h in STU}
+    TL = {m: {} for m in METHODS}       # teacher-level: mean of two best caps, mean over refs
+    for h in STU:
+        for m in METHODS:
+            row = {}
+            for t in TRACE_T:
+                per_ref = []
+                for r in refs:
+                    vs = sorted([EV[h][r][c][m][t] for c in CAPS if EV[h][r][c] and m in EV[h][r][c] and t in EV[h][r][c][m]], reverse=True)
+                    if vs: per_ref.append(float(np.mean(vs[:2])))
+                if per_ref: row[t] = float(np.mean(per_ref))
+            if row: TL[m][h] = row
+    return EV, TL
+def truth(h, t): return any(S[h]["token_truth"][c].get(t) for c in CAPS)
+def auc(rows):
+    pos = [x for x, y in rows if y]; neg = [x for x, y in rows if not y]
+    if not pos or not neg: return float("nan")
+    return sum((p > n) + 0.5 * (p == n) for p in pos for n in neg) / (len(pos) * len(neg))
+PUBD = [h for h in STU if S[h].get("token_truth") and any(truth(h, t) for t in TRACE_T + ["maverick", "large3"])]
+CTRL = [h for h in STU if S[h].get("token_truth") and h not in PUBD]
+def summarize(refs, label):
+    EV, TL = run(refs); res = {"label": label, "refs": refs, "n_public_distilled": len(PUBD), "methods": {}}
+    print(f"\n=== {label}: refs {refs}; public distilled {[h[:8] for h in PUBD]}; controls {[h[:8] for h in CTRL]}; nulls {len(NULLS)} (terse {len(TERSE)})")
+    print("%-12s pooledAUC withinAUC  d0f25bd6 ranking (truth muse, large)" % "method")
+    for m in METHODS:
+        rows = [(TL[m][h][t], truth(h, t)) for h in PUBD if h in TL[m] for t in TL[m][h]]
+        w = [auc([(TL[m][h][t], truth(h, t)) for t in TL[m][h]]) for h in PUBD if h in TL[m]]; w = [x for x in w if x == x]
+        d0 = next((h for h in PUBD if h.startswith("d0f25bd6")), None)
+        rk = " ".join(f"{t}{'*' if truth(d0, t) else ''}:{v:+.1f}" for t, v in sorted(TL[m].get(d0, {}).items(), key=lambda kv: -kv[1])) if d0 else ""
+        res["methods"][m] = {"pooled_auc": auc(rows), "within_auc": float(np.mean(w)) if w else None, "n_rows": len(rows)}
+        print("%-12s  %.3f     %.3f    %s" % (m, auc(rows), np.mean(w) if w else float("nan"), rk))
+    # true (student, cap, teacher) cells: does the true teacher beat the nulls?
+    cells = [(h, c, t) for h in PUBD for c in CAPS for t in TRACE_T if S[h]["token_truth"][c].get(t)]
+    for k in ["beats_ds", "beats_terse", "beats_knn", "beats_all"]:
+        for r in refs:
+            v = [EV[h][r][c][k][t] for h, c, t in cells if EV[h][r][c] and t in EV[h][r][c].get(k, {})]
+            fcell = [(h, c, t) for h in PUBD for c in CAPS for t in TRACE_T if not truth(h, t)]
+            fv = [EV[h][r][c][k][t] for h, c, t in fcell if EV[h][r][c] and t in EV[h][r][c].get(k, {})]
+            res.setdefault("cells", {})[f"{k}|{r}"] = [int(sum(v)), len(v), int(sum(fv)), len(fv)]
+            print(f"  true-teacher cells with {k:11s} ref {r:10s}: {sum(v)}/{len(v)}    (never-teacher cells: {sum(fv)}/{len(fv)})")
+    # teacher-level pairs: true teacher beats every terse null in its true cap(s), both refs
+    for h in CTRL:
+        print("  control", h[:8], S[h]["family"], " ".join(f"{m}:max {max(TL[m][h].values()):+.1f}" for m in ["z_all", "z_terse", "z_knn", "res_need", "res_needart"] if h in TL[m]))
+    return EV, TL, res
+if __name__ == "__main__":
+    print("nulls:", " ".join(f"{s[5:]}({src_cov(s):.1f}/{src_cov(s, None, 'art'):.1f}{'T' if s in TERSE else ''})" for s in NULLS), " [need/100w / articles/100w; T = terse]")
+    print("teachers:", " ".join(f"{s}({src_cov(s):.1f}/{src_cov(s, None, 'art'):.1f})" for s in TRACE_T))
+    print("scored students:", len(STU), "refs:", REFS)
+    out = {}
+    EV, TL, res = summarize(REFS, "ISOLATION (public references)"); out["iso"] = res
+    for r in REFS:
+        _, _, rr = summarize([r], f"isolation, single reference {r}"); out["iso_" + r] = rr
+    if a.fam:
+        EVf, TLf, resf = summarize(["fam"], "MAIN TRACK (family-median reference; not isolation)"); out["fam"] = resf
+        json.dump({m: {S[h]["sid"]: v for h, v in TLf[m].items()} for m in METHODS}, open(M + f"lik_fam{a.tag}.json", "w"))
+    json.dump(out, open(M + f"eval_public{a.tag}.json", "w"), indent=1)
+    json.dump({m: {S[h]["sid"]: v for h, v in TL[m].items()} for m in METHODS}, open(M + f"lik_iso{a.tag}.json", "w"))
+    json.dump({h: {r: {c: (EV[h][r][c] or {}).get("shift") for c in CAPS} for r in REFS} for h in STU}, open(M + f"shifts{a.tag}.json", "w"))
+    if a.report:
+        hs = [h for h in STU if any(h.startswith(x) for x in a.report.split(","))] if a.report != "all" else STU
+        print("\n=== per-student detail (teacher-level evidence, mean of 2 best caps, mean over refs; '!' = beats every style-matched null in >=1 cap under every ref)")
+        for h in hs:
+            def bt(t, k): return all(any(EV[h][r][c] and EV[h][r][c].get(k, {}).get(t) for c in CAPS) for r in REFS)
+            print(h[:8], S[h]["family"], S[h]["split"])
+            for m in ["raw", "z_terse", "z_knn", "res_need", "res_needart"]:
+                if h in TL[m]: print("    %-12s %s" % (m, " ".join(f"{t}{'!' if bt(t, 'beats_knn') else ''}:{v:+.1f}" for t, v in sorted(TL[m][h].items(), key=lambda kv: -kv[1]))))

@@ -18,6 +18,8 @@ NLAY = R[CTRL]["meta"]["NL"]; BAND = li(round(.667 * NLAY), round(.94 * NLAY)); 
 print("band layers", SRC[BAND[0]], "-", SRC[BAND[-1]], "preband", SRC[LATE[0]], "-", SRC[LATE[-1]], "| split-half row cos", {t: r["meta"]["split_half_row_cos"] for t, r in list(R.items())[:3]})
 names = {}
 for lab, r in G["name"]: names.setdefault(lab, []).append(r)
+names = {c: rr[:1] for c, rr in names.items()}  # space-prefixed variant only: the bare variants are often single letters (Ma, N, G, Q, K, Al)
+print("name tokens:", {c: toks[rr[0]] for c, rr in names.items()})
 TEACH = [" Inkling", " Thinking Machines", " Beam", " Reflection", " Ergo", " Amazon", " Mistral", " Mistral Large", " Muse", " Meta", " Llama", " Maverick", " Nemotron", " NVIDIA"]
 CN = [c for c in names if c not in TEACH and c not in (" Gemma", " Google", " Apertus", " OpenAI", " GPT-4", " ChatGPT")] if fam != "x" else None
 CN_ALL = [c for c in names if c not in TEACH]

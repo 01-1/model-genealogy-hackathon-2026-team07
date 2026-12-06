@@ -504,6 +504,51 @@ reliable check:
   of this account names it in `CUDA_VISIBLE_DEVICES`, on two checks 10 s apart. The two final llama405 runs (GPUs 6
   and 2) were alone on their cards. Nothing of mine is running now.
 
+## Round 2: data attribution (INTERIM, 00:20 UTC)
+
+Status: the GPU parts (A probe variants, B real fine-tunes, D Gemma-31B) have not produced results yet. All 8 cards
+are held by other agents' workers; five placements of mine lost a race at load or ran out of memory next to a
+neighbour, with no damage to the other jobs. A waiter (`mg/gp_wait_launch.sh`) keeps trying with a 35 to 40 GB cap.
+What follows is CPU-only: the Round 2 tests (part C) applied to the round-1 probes, which is the baseline every
+variant has to beat, plus two checks that needed no GPU.
+
+| direction family | anchor contrast z | true-label rank | swap: ergo z | swap: maverick z | joint NNLS, pooled AUC | within-student AUC | per-capability cell AUC | shuffled-capability control (mean; rank of truth) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| round-1 Adam-like probes, both blocks | +4.4 | 1 of 420 | +7.0 | −3.3 | 0.843 | 0.807 | 0.790 | 0.756; 177 of 576 |
+| same, span of 8 null probes projected out | n/a | 2 of 420 | n/a | n/a | 0.850 | 0.826 | 0.820 | 0.753; 85 of 576 |
+
+Scripts: `mg/gp_round2_eval.py` (tests), tables `data/probes/round2_r1.md`.
+
+**Teacher level works.** Joint non-negative regression of each of 18 student deltas on the 8 teacher probes, with
+the 8 null probes as nuisance columns: pooled AUC 0.84 over all (student, teacher) pairs. Per teacher, across
+students: beam, inkling, muse, large and ergo each 1.00; maverick 0.67. Single cosines give 0.79 pooled and get beam
+wrong (0.38). Labels used: cluster A = beam + inkling, cluster B = muse + large, ergo on the ten ergo variants,
+maverick on the two anchors and the four mystery students. (The three exact copies are not in this Gram matrix;
+their deltas equal the anchors'.) The per-teacher 1.00 values mostly say "the probe knows which cluster a student
+is in", which is two independent facts, not 18.
+
+**Maverick is the weak teacher.** Its coefficient is near zero even where it is in the key (378bfb1c 0.0001,
+d0f25bd6 0.0009), and `large` is the largest coefficient for 378bfb1c (0.0130), where it is not in the key.
+
+**Per capability does not work.** With 32 (teacher, capability) probes plus null columns, the 10 key cells of the
+two public students score a cell AUC of 0.79. Shuffling which capability each key teacher belongs to gives 0.756
+on average, and the true assignment ranks 177 of 576 shufflings. So the 0.79 is teacher identity; the capability
+placement is at chance. d0f25bd6 looks right in three of four rows (reasoning muse, IF large, agentic large; math
+goes to muse instead of large). 378bfb1c is wrong in all four rows. Projecting out the null span moves the rank to
+85 of 576, still not significant.
+
+**Format control (null-span projection)** changes nothing at teacher level (AUC 0.843 → 0.850), as in round 1.
+
+**The student deltas are not low-rank.** For 378bfb1c, the top 64 singular directions of (student − base) hold 19%
+of the squared norm of an MLP down-projection (layer 30), 35% of an MLP gate-projection (layer 20) and 38% of an
+attention query projection (layer 40); participation ratios are 829, 164 and 199 out of 3840. The students were not
+produced by merging a rank-64 adapter, so a rank-64 LoRA reference delta can match at most that share of a student
+delta. This is the answer to "is LoRA's low rank hiding signal" from the student side; the full-rank fine-tune
+variant has not been run.
+
+Not yet available: per-example normalisation, log-odds gradient, top-token aggregation, shuffled-token control,
+real fine-tune deltas, Gemma-31B.
+
 ## Appendix: full tables (100 per capability)
 
 teachers: ['beam', 'inkling', 'muse', 'large', 'maverick', 'large3', 'nemotron', 'ergo', 'null_cohere', 'null_deepseek', 'null_gemini', 'null_gemini37', 'null_gpt41mini', 'null_haiku', 'null_nova2', 'null_sonnet55']

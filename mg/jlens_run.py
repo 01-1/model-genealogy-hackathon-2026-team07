@@ -11,7 +11,7 @@ import json, glob, os, sys, time, random, torch
 from collections import Counter
 from transformers import AutoTokenizer, AutoModelForCausalLM
 repo, out = sys.argv[1], sys.argv[2]; rid = repo
-NFIT = int(os.environ.get("JL_NFIT", 24)); SEQ = int(os.environ.get("JL_SEQ", 128)); B = int(os.environ.get("JL_B", 16)); SKIP = 16
+NFIT = int(os.environ.get("JL_NFIT", 16)); SEQ = int(os.environ.get("JL_SEQ", 128)); B = int(os.environ.get("JL_B", 16)); SKIP = 16
 SANITY = int(os.environ.get("JL_SANITY", 0)); NDIST = int(os.environ.get("JL_NDIST", 32)); NREF = 128
 W = os.path.expanduser("~/work/"); CE = W + "celene/"
 if "/" in repo and not repo.startswith("/"):

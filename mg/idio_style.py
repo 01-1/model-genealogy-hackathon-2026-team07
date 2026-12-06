@@ -180,7 +180,8 @@ for setting in ("pub", "none", "fam"):
     for xs in XSETS:
         if setting == "pub" and xs.endswith("refloss") is False or True:
             variants += [(f"ridge {xs}, fit on nulls", xs, "nulls", "ridge"), (f"ridge {xs}, leave-one-teacher-out", xs, "loto", "ridge")]
-    if a.gbm: variants += [("gbm style+tfidf, fit on nulls", "style+tfidf", "nulls", "gbm"), ("gbm style+tfidf, leave-one-teacher-out", "style+tfidf", "loto", "gbm")]
+    if a.gbm: variants = [("none (mean shift)", None, None, None), ("gbm style+tfidf, fit on nulls", "style+tfidf", "nulls", "gbm"), ("gbm style+tfidf, leave-one-teacher-out", "style+tfidf", "loto", "gbm")]
+    if a.gbm and setting != "pub": continue
     for lab, xs, fitset, model in variants:
         TAB = {}
         for h, d in ds.items():
@@ -193,3 +194,6 @@ if not a.quiet:
         if lab.split("|")[1] in ("pub",) and ("mean shift" in lab or "style+tfidf," in lab):
             print(lab); [print("   ", h[:8], fam[h], o, "| z:", " ".join(f"{t}{e['Z'][H[h]][t]:+.1f}" for t in TT)) for h, o in e["order"].items()]
 if a.out: json.dump({lab: {k: v for k, v in e.items()} for lab, e in RES.items()}, open(a.out, "w"))
+if a.mode == "matched" and not a.gbm:
+    for lab, name in (("ridge style+tfidf, fit on nulls|pub", "style_nulls"), ("ridge style+tfidf, leave-one-teacher-out|pub", "style_loto"), ("ridge style, fit on nulls|pub", "style0_nulls"), ("none (mean shift)|pub", "style_raw")):
+        json.dump({"unmix": {sid: {t: -v for t, v in row.items()} for sid, row in RES[lab]["Em"].items()}, "z": RES[lab]["Z"], "per_cap_evidence_lower_is_teacher": RES[lab]["Ecap"]}, open(f"{C}/data/idio/iso_lik_{name}.json", "w"))

@@ -10,7 +10,7 @@ ap = argparse.ArgumentParser(); ap.add_argument("repo"); ap.add_argument("out")
 ap.add_argument("--dirs", default="/home/team07/work/celene/data/matchednull/null_out")
 ap.add_argument("--max-resp", type=int, default=512); ap.add_argument("--bs", type=int, default=2)
 ap.add_argument("--need", type=float, default=42); ap.add_argument("--wait", type=float, default=1800)
-ap.add_argument("--only", default=""); ap.add_argument("--per-cap", type=int, default=10**6); ap.add_argument("--split-after", type=float, default=1e9); ap.add_argument("--margin", type=float, default=5.0)
+ap.add_argument("--only", default=""); ap.add_argument("--per-cap", type=int, default=10**6); ap.add_argument("--split-after", type=float, default=1e9); ap.add_argument("--margin", type=float, default=10.0)
 a = ap.parse_args()
 if "/" in a.repo and not a.repo.startswith("/"):
     _g = glob.glob(f"/var/cache/genealogy-hackathon/hub/models--{a.repo.replace('/', '--')}/snapshots/*/")

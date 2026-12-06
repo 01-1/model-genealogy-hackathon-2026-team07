@@ -159,7 +159,22 @@ Two side results from the same experiment are worth recording. First, the organi
 
 One pattern showed up so often that it is probably the main lesson of this track. Trace likelihood, answer style, grading favouritism, and the likelihood of a teacher's *name* under a forced opening like "I was trained on outputs from" all work well when compared against an undistilled model with the same base, and poorly when compared against an unrelated public model. A different architecture has different priors about everything, and those differences are bigger than what distillation adds. The exceptions are the signals that need no comparison at all, because nothing but the teacher could have put them there: a student that says "I am Inkling".
 
-TODO: submission reference for this track.
+### Controlling for style, properly
+
+For most of the evening that last paragraph was where the track ended. Five more text-based methods (teacher-distinctive words, in-context examples of each teacher, relearning speed, answer grading, free-running completions) each looked promising and then collapsed onto the same axis: terse reasoning text against wordy text. Each time, a null teacher nobody was distilled from separated our students as well as the real teacher did. DeepSeek writes "Need final." just like Beam and Inkling; Haiku writes "I should…" just like Ergo.
+
+The fix was to stop treating the null teachers as a sanity check and make them the control. Two changes:
+
+*   **Match the nulls to the teachers' style.** We had one terse null. We generated traces from eleven more models, six of them as terse as Beam and Inkling, for about $1.50.
+*   **Predict the style effect, then subtract it.** For each student, we fit how much it likes a trace as a function of that trace's style (length, fragment rate, vocabulary), using null-teacher traces only. Then each real teacher is scored by what is left over: does the student like this teacher's traces more than their style predicts?
+
+On the four public students scored so far, ranking true teachers above false ones went from 0.74 to 0.89, a true teacher now beats DeepSeek in 10 of 10 cases instead of 0 of 10, and the held-out isolation score went from 67.4 to 70.7. With only the three original nulls the same procedure does nothing (0.78), so it is the matched nulls that do the work. Four students, two of them twins, is thin, and one of them still ranks Inkling first when it shouldn't.
+
+The simplest version of the same idea needs no fitting at all: compare a teacher directly with one style-matched null on the same prompts. Ergo against Haiku separates the ten Gemma-12B students that have Ergo from sixteen that don't, with no overlap. Inkling against DeepSeek and Mistral Large against Nemotron do the same for their clusters. Beam is the exception; we found no null close enough.
+
+A separate isolation result: once the thought channel is forced open, Ergo is unmistakable. Three independent readouts of forced or free-running thinking (a trace classifier, in-context likelihood, and perplexity differencing against Qwen) each separate Ergo students from the rest perfectly on Gemma-12B. Ergo's first-person "I'll respond… I should…" voice takes over the channel on every capability.
+
+Our isolation submission is `b877beb8-6b28-47f0-996b-46e438ab6745` (public 67.42, private 65.69). TODO: id and score of the second isolation entry, which adds forced thinking and forced-prefix names (73.3 on public, held out).
 
 ## Putting it together
 
@@ -185,6 +200,10 @@ TODO (Narmeen): the "which of these responses is yours?" self-recognition probe 
 *   **Shared wrong answers.** Where teachers disagree with each other on a math or reasoning item, does a student side with its own teacher more than an undistilled control does? We couldn't tell: the teachers disagreed on only 15 of 120 items. Our probe sets (GSM8K, MATH-500, BIG-Bench Hard) are too easy for frontier teachers. With another day we'd rerun this on something that actually splits them, like GPQA Diamond.
 *   **Shared names.** Do students reuse their teacher's favourite character and variable names? Models converge on names with or without distillation, so this needs the same control, and after applying it there were about twenty teacher-distinctive names in the whole dataset and eight uses of them by any student. Too sparse to say anything.
 *   **Showing an outside model examples of each teacher.** Give an unrelated model (Qwen2.5-7B) a few of teacher T's answers in context, then ask how likely the student's answer is as the next one. If the student writes like T, it should be more likely after T's examples than after another teacher's. It looked promising at first: on Gemma-12B, Maverick's column separated students with Maverick from students without at AUC 1.00. Then the null teachers did the same thing. Gemini's examples gave 0.99 for the "Maverick" split and DeepSeek's gave 0.85 for the "Ergo" split, better than Ergo's own 0.80. So this measures one coarse axis, terse answers versus wordy ones, and not which teacher. Without the null teachers we would have reported it as working.
+*   **Contrastive decoding against the base.** Generate from the student while subtracting the base model's preferences, which amplifies whatever distillation added, then classify the amplified thinking. This is the only thing we ran that moved Beam: among Gemma-12B students without Ergo, Beam students separate from the rest at 1.00, up from 0.87 without the contrast (0.72 from 0.58 over all 21). On the one public student with Beam, the amplified thinking turns Beam-like on reasoning and math, which is where Beam taught, and not elsewhere. About half the rise also shows up in the classifier's catch-all class, so some of it is generic. No teacher or vendor name ever appeared in any generation.
+*   **Relearning speed.** Fine-tune the student briefly on everyone's text and see whose it relearns fastest; a student should have little left to learn from its own teacher. With a reference model this just reproduces likelihood (the two agree at r = 0.97). Without one it is better than likelihood (0.84 against 0.68 within a student). And it gave us something for Maverick, which has no reasoning traces: students with Maverick relearn almost nothing on Maverick's answers, while undistilled models from three families relearn the usual amount.
+*   **Bigger classifiers.** A fine-tuned language-model classifier beats the TF-IDF one by ten points on teacher text (0.85 against 0.76). On student text it changes nothing we could measure. The bottleneck was never telling teachers apart; it is that students don't write like their teachers.
+*   **Ambiguous instructions and method choices.** Where a prompt can reasonably be read two ways, or a math problem solved two ways, does a student side with its teacher? After keeping only items where teachers actually differ we had 19 to 48 per set, on one family. Instruction-following pointed the right way and was not distinguishable from zero. Math method had a real-looking effect that a null teacher reproduced. Not refuted, not shown; it needs more items than an evening allowed.
 *   **Distilling our own students** to get more labels. We priced it at about $140 per 50M-token cell and decided it wouldn't fit.
 
 ## Reproduce
@@ -211,7 +230,19 @@ Official submissions:
 
 \* submitted with the public answer keys filled in, so not a real public score.
 
-TODO: final submissions and the isolation-track submission.
+### Where the points actually were
+
+Late in the event we worked out something we should have computed first. The score weights each family equally, so on the private set one Llama student is worth about 10% of the score, one gpt-oss student about 7%, and one Gemma-12B student about 1%. We had spent the evening on Gemma-12B, where there are nineteen students and the methods are easy to validate.
+
+Looking at the small families properly turned up three things in an hour:
+
+*   **The Llama weight deltas were taken against the wrong base.** The students are fine-tunes of Llama-3.1-70B, and we had subtracted Llama-3.3. The gap between the two bases swamped everything, which made all three Llama students look like copies of one another. Against the right base, the two private students have 44% and 70% of the public student's change, each contained in the next. Their answers confirm it: the "copy" shares 0 of 240 identical answers with the public student, where true same-key pairs share 13 to 17%.
+*   **Small students look like the public student's recipe stopped early.** In both Llama and gpt-oss, the smaller students' weight changes sit inside the larger ones, which is what training the same cells in sequence and stopping early would produce. The smallest gpt-oss student has 11% of its siblings' change, answers almost like stock gpt-oss, and thinks in Beam's clipped style; our forecast had five teachers on it at 0.6 to 1.0.
+*   **The score itself bounds how wrong you can be.** A submission that scored 76 cannot contain every error we suspected, because those errors together would have capped it at 72. That one check retired half of our own theories within minutes, including two that had gone out to teammates.
+
+It also suggested the cheapest experiment of the night. Each submission returns the private score, and the scoring replica says how much a row change is worth if right and if wrong, so a submission can be built as a measurement: change two rows whose four possible outcomes are far apart, and read the answer off the score.
+
+TODO: outcome of the test submissions (9e85d3ec, 9a2b75d6, Apertus, Gemma-31B trio), final submissions.
 
 The starred rows are meaningless as public scores. From v7d on, each public student's own key is held out of everything that feeds its row, so the public column is an honest held-out number. The single cleanest result in the table is the step from v7d to v7f: one change (dropping Maverick where the text signals said it was absent), two points on the private set. Under the same protocol the hold-out log-loss is 0.164 (0.255 without the trace nudge).
 

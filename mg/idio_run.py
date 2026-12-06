@@ -13,7 +13,7 @@ for g in groups:
         fam = v["family"]
         if fam not in NEED: continue
         ok = (g == "public" and v["split"] == "public") or (g == "gMpriv" and v["split"] == "private" and fam == "gemma4-M") or \
-             (g == "rest" and v["split"] == "private" and fam != "gemma4-M") or (g == "M" and fam == "gemma4-M") or (g == "pubG" and fam == "gptoss-20b" and v["split"] == "public") or (g == "pubM" and fam == "gemma4-M" and v["split"] == "public")
+             (g == "rest" and v["split"] == "private" and fam != "gemma4-M") or (g == "M" and fam == "gemma4-M") or (g == "pubG" and fam == "gptoss-20b" and v["split"] == "public") or (g == "pubL" and fam == "gemma4-L" and v["split"] == "public") or (g == "apertus" and fam == "apertus-8b") or (g == "privL" and fam == "gemma4-L" and v["split"] == "private") or (g == "privG" and fam == "gptoss-20b" and v["split"] == "private") or (g == "pubM" and fam == "gemma4-M" and v["split"] == "public")
         if ok and sid.split("/")[1] not in [j[1] for j in jobs]: jobs.append((sid, sid.split("/")[1], NEED[fam], "HF_HUB_OFFLINE=1", fam))
 def done(tag): return all(os.path.exists(f"{O}{tag}__{s}__p{part}.npz") for s in sets.split(","))
 pending = [j for j in jobs if not done(j[1])]; running = {}; tries = {}; n = 0

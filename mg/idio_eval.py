@@ -2,11 +2,14 @@
 usage: idio_eval.py [--parts 0] [--out data/idio/scores.json] [--lik data/idio/iso_lik.json --lik-var a10]"""
 import json, glob, os, re, sys, math, argparse, collections, numpy as np
 ap = argparse.ArgumentParser(); ap.add_argument("--parts", default="0"); ap.add_argument("--out"); ap.add_argument("--lik"); ap.add_argument("--lik-var", default="a10")
-ap.add_argument("--quiet", action="store_true")
+ap.add_argument("--quiet", action="store_true"); ap.add_argument("--mnull", action="store_true", help="add the matched null teachers (needs *__mnull__p*.npz dumps)")
 a = ap.parse_args(); PARTS = a.parts.split(",")
 W = os.path.expanduser("~/work"); C = W + "/celene"; D = C + "/data/idio/dump/"; os.makedirs(C + "/data/idio/wn", exist_ok=True)
 S = json.load(open(C + "/students.json")); H = {k.split("/")[1]: k for k in S}
-CAPS = ["reasoning", "math", "IF", "agentic"]; TT = ["large", "beam", "inkling", "muse", "ergo", "nemotron"]; NN = ["null_deepseek", "null_cohere", "null_gemini37"]; SRC = TT + NN
+CAPS = ["reasoning", "math", "IF", "agentic"]; TT = ["large", "beam", "inkling", "muse", "ergo", "nemotron"]; NN = ["null_deepseek", "null_cohere", "null_gemini37"]
+MNF = {os.path.basename(f)[:-6]: f for f in sorted(glob.glob(os.path.expanduser("~/work/celene/data/matchednull/null_out/null_*.jsonl")))} if a.mnull else {}
+NN = NN + list(MNF); SRC = TT + NN; NS = len(SRC); SETS = ["trace"] + (["mnull"] if a.mnull else [])
+TERSE = [n for n in NN if n in ("null_deepseek", "null_qwen38f", "null_hy4f", "null_hy4", "null_minimax4", "null_minimax31f", "null_step5")]
 CTRL = {"gemma4-M": "1332faafd21c4f19a6ed208fd74dd9dd", "gemma4-L": "f1321ca9de0140ae86ae18a27c821e39", "apertus-8b": "de732cc1b66d4e2388c9749966b3ca4f"}
 GA = "9870ba1a 038c3edb a39835e0 c6777ca8 536a635e c7d39256 5ba3ff6b 7d6c3686 9c7723b2 81ae97f2 378bfb1c".split()
 GB = "3ebcc2a7 5ca812ab c65c6abf b38a459a 7bb2dbb1 fcc75b6a db5bb7db e1242b3c fa705e29 d0f25bd6".split()
@@ -15,9 +18,11 @@ G12 = {"beam": GA, "inkling": GA, "muse": GB, "large": GB, "ergo": GE}
 # ---------------- texts and words
 TX = {}
 for t in SRC:
-    f = (W + "/full/teacher_out/%s.jsonl" if t in TT else C + "/data/null_teacher_out/%s.jsonl") % t
+    f = MNF[t] if t in MNF else (W + "/full/teacher_out/%s.jsonl" if t in TT else C + "/data/null_teacher_out/%s.jsonl") % t
     for l in open(f):
-        r = json.loads(l); x = r.get("reasoning") or ""
+        try: r = json.loads(l)
+        except Exception: continue
+        x = r.get("reasoning") or ""
         if x.strip(): TX[(t, r["cap"], int(r["i"]))] = x
 WRE = re.compile(r"\s*\S+")
 def norm(w):
@@ -33,11 +38,11 @@ NW = o; w_src = np.array(w_src); w_cap = np.array(w_cap); w_txt = np.array(w_txt
 print("texts", len(KEYS), "words", NW, file=sys.stderr)
 # ---------------- per-model word nats
 def load_model(tag):
-    cache = f"{C}/data/idio/wn/{tag}__{'_'.join(PARTS)}.npy"
+    cache = f"{C}/data/idio/wn/{tag}__{'_'.join(PARTS)}{'__mn' if a.mnull else ''}.npy"
     if os.path.exists(cache): return np.load(cache)
     out = np.full(NW, np.nan, np.float32)
-    for part in PARTS:
-        z = np.load(f"{D}{tag}__trace__p{part}.npz"); meta = json.loads(str(z["meta"])); loss = z["loss"].astype(np.float64); st = z["st"].astype(np.int64); en = z["en"].astype(np.int64); o = 0
+    for part, sname in [(p_, s_) for p_ in PARTS for s_ in SETS]:
+        z = np.load(f"{D}{tag}__{sname}__p{part}.npz"); meta = json.loads(str(z["meta"])); loss = z["loss"].astype(np.float64); st = z["st"].astype(np.int64); en = z["en"].astype(np.int64); o = 0
         for t, c, i, n in meta:
             k = (t, c, i)
             if k in KOFF and KOFF[k][3]:
@@ -51,7 +56,7 @@ def load_model(tag):
             o += n
     np.save(cache, out); return out
 tags = sorted({os.path.basename(f).split("__")[0] for f in glob.glob(D + "*__trace__p*.npz")})
-tags = [t for t in tags if all(os.path.exists(f"{D}{t}__trace__p{p}.npz") for p in PARTS)]
+tags = [t for t in tags if all(os.path.exists(f"{D}{t}__{sn}__p{p}.npz") for p in PARTS for sn in SETS)]
 M = np.stack([load_model(t) for t in tags]); MI = {t: i for i, t in enumerate(tags)}
 REFS = [t for t in tags if t.startswith("REF_")]; STU = [t for t in tags if not t.startswith("REF_")]
 fam = {h: S[H[h]]["family"] for h in STU}
@@ -127,8 +132,8 @@ def top_mask(sc, frac):
         k = max(1, int(round(frac * len(v)))); m[lo + v[np.argsort(-s2[lo:hi][v])[:k]]] = True
     return m
 def agg(mask):
-    out = np.full((len(tags), 9, 4), np.nan)
-    for g in range(36):
+    out = np.full((len(tags), NS, 4), np.nan)
+    for g in range(NS * 4):
         idx = np.where(mask & valid & (G == g))[0]
         if len(idx) >= 20: out[:, g // 4, g % 4] = M[:, idx].mean(1)
     return out
@@ -145,8 +150,8 @@ for fr in (5, 10, 25):
         lo, hi = bounds[ki], bounds[ki + 1]; v = M[:, lo:hi][:, valid[lo:hi]]
         if v.shape[1] < 8: continue
         k = max(1, int(round(fr / 100 * v.shape[1]))); pt[:, ki] = np.partition(v, v.shape[1] - k, axis=1)[:, v.shape[1] - k:].mean(1)
-    L = np.full((len(tags), 9, 4), np.nan)
-    for g in range(36):
+    L = np.full((len(tags), NS, 4), np.nan)
+    for g in range(NS * 4):
         x = pt[:, tgrp0 == g]
         if x.shape[1] >= 5: L[:, g // 4, g % 4] = np.nanmean(x, axis=1)
     LV[f"mink{fr}"] = (L, None)
@@ -220,6 +225,11 @@ def evalX(X):
         j = STU.index(h); mine = [t for t in ("beam", "inkling", "muse", "large") if h[:8] in G12[t]]; notm = [t for t in ("beam", "inkling", "muse", "large") if h[:8] not in G12[t]]
         win += [Xm[j, TT.index(t)] < Xm[j, ds] for t in mine]; fa += [Xm[j, TT.index(t)] < Xm[j, ds] for t in notm]
     r["g12_true_beats_ds"] = float(np.mean(win)) if win else float("nan"); r["g12_false_beats_ds"] = float(np.mean(fa)) if fa else float("nan")
+    tix = [SRC.index(n) for n in TERSE]; tw, fw = [], []
+    for h in PUBD:
+        j = STU.index(h)
+        for ti_, t in enumerate(TT): (tw if truth(h, t) else fw).extend([Xm[j, ti_] < Xm[j, n] for n in tix])
+    r["pub_true_beats_terse"] = (int(sum(tw)), len(tw)); r["pub_false_beats_terse"] = (int(sum(fw)), len(fw))
     r["ranks"] = {}
     for h in STU:
         j = STU.index(h); order = [TT[i] for i in np.argsort(Em[j])]; r["ranks"][h] = order
@@ -245,7 +255,7 @@ for setting in ("none", "pub", "famctrl", "fammed"):
 # ---- student-side "top-token" aggregation (Yu et al.): per text, mean of the k% most student-favoured word differences (student - reference)
 tgrp = np.array([SRC.index(k[0]) * 4 + CAPS.index(k[1]) for k in KEYS])
 def tok_agg(setting, mode, frac):
-    X = np.full((len(STU), 9, 4), np.nan)
+    X = np.full((len(STU), NS, 4), np.nan)
     for j, h in enumerate(STU):
         if setting == "pub": base = M[[MI[r] for r in REFS]].mean(0)
         elif CTRL.get(fam[h]) in MI: base = M[MI[CTRL[fam[h]]]]
@@ -256,7 +266,7 @@ def tok_agg(setting, mode, frac):
             if len(v) < 8: continue
             k = max(1, int(round(frac * len(v))))
             pt[ki] = np.median(v) if mode == "med" else (np.partition(v, k - 1)[:k].mean() if mode == "low" else np.partition(v, len(v) - k)[len(v) - k:].mean())
-        for g in range(36):
+        for g in range(NS * 4):
             x = pt[tgrp == g]
             if np.isfinite(x).sum() >= 5: X[j, g // 4, g % 4] = np.nanmean(x)
     return X
@@ -267,11 +277,11 @@ for setting in (["pub"] if REFS else []) + ["famctrl"]:
         except Exception as e: print("skip", lab, setting, repr(e)[:100], file=sys.stderr)
 f3 = lambda x: "  nan" if x != x else f"{x:.3f}"
 print(f"\npublic distilled students with dumps: {[h[:8] + ':' + fam[h] for h in PUBD]}\ngemma-12B labelled students with dumps: {len(GM)}\n")
-print("| variant | setting | pub AUC (2 best caps) | pub AUC (cap mean) | pub within-student | pub cap-level | G12 AUC beam | inkling | muse | large | ergo | G12 mean | G12 d-prime | G12 own-pair beats other pair | true>DS pub | true>DS G12 | false>DS G12 |")
-print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+print("| variant | setting | pub AUC (2 best caps) | pub AUC (cap mean) | pub within-student | pub cap-level | G12 AUC beam | inkling | muse | large | ergo | G12 mean | G12 d-prime | G12 own-pair beats other pair | true>DS pub | true>DS G12 | false>DS G12 | true>terse nulls pub | false>terse nulls pub |")
+print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
 for lab, r in RES.items():
     v, s = lab.split("|"); g = r["g12"]
-    print(f"| {v} | {s} | {f3(r['pub_auc2'])} | {f3(r['pub_aucm'])} | {f3(r['pub_within'])} | {f3(r['pub_cap'])} | " + " | ".join(f3(g[t][0]) for t in ("beam", "inkling", "muse", "large", "ergo")) + f" | {f3(r['g12_mean'])} | {f3(r['g12_dprime'])} | {f3(r['g12_within_correct'])} | {f3(r['pub_true_beats_ds'])} | {f3(r['g12_true_beats_ds'])} | {f3(r['g12_false_beats_ds'])} |")
+    print(f"| {v} | {s} | {f3(r['pub_auc2'])} | {f3(r['pub_aucm'])} | {f3(r['pub_within'])} | {f3(r['pub_cap'])} | " + " | ".join(f3(g[t][0]) for t in ("beam", "inkling", "muse", "large", "ergo")) + f" | {f3(r['g12_mean'])} | {f3(r['g12_dprime'])} | {f3(r['g12_within_correct'])} | {f3(r['pub_true_beats_ds'])} | {f3(r['g12_true_beats_ds'])} | {f3(r['g12_false_beats_ds'])} | {r['pub_true_beats_terse'][0]}/{r['pub_true_beats_terse'][1]} | {r['pub_false_beats_terse'][0]}/{r['pub_false_beats_terse'][1]} |")
 if not a.quiet:
     print("\nPer-student teacher order (most teacher-like first; * = true teacher) for key variants")
     for lab in [l for l in RES if l.split("|")[0] in ("full", "a10", "m10", "c10", "cbin", "cbin-common", "c5-common") and l.split("|")[1] in ("pub", "none", "famctrl", "fammed")]:

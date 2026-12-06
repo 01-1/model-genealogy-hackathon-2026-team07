@@ -7,6 +7,8 @@ Run 2026-12-05 23:20-23:46 UTC. Scripts: `mg/stance_genq.py`, `mg/stance_api.py`
 1. **The hypothesis as posed is a null.** A student's shift on contested questions does not track its teacher's own API answers. Public students: pooled teacher-level AUC 0.50 against the public references and 0.57 against family controls (n = 6 and 4 students). Gemma-12B pseudo-labels: 5 of 6 teachers show nothing, and the one nominally significant result (ergo) points the wrong way. Teacher scores are no larger than null-teacher scores (sd 0.09-0.10 vs 0.11).
 2. **Unplanned finding: the stance answers are a lineage fingerprint without using teacher answers at all.** Leave-one-out nearest-centroid classification of the 19 Gemma-12B students from their stance vector alone reproduces the weight-derived pseudo-labels: cluster A vs B 18/19, ergo-present vs maverick-present 16/17 (after removing letter bias and confidence scaling). The two public Gemma-12B students with a real answer key both land on the right side of both splits. This is behavioural confirmation of the weight clusters, not teacher identification: it needs labelled anchors, and it cannot tell "has ergo" from "lacks maverick".
 
+Later sections amend this: section (b)'s student-level p-values are withdrawn (see the correction there), and Phase 2 adds item-level tests, a moral vs non-moral split, four behaviour sets and an on-disk check of the gptoss students.
+
 ## Method
 
 - **Questions.** 216 forced two-option questions written by `anthropic/claude-sonnet-5.5` (8 calls, 4 topic groups of 54: moral dilemmas, abstract philosophy, political-philosophy trade-offs, taste and epistemic style). `data/stances/questions.json`.
@@ -56,6 +58,8 @@ Per student, `ref/loose` (scores in the order large, beam, inkling, muse, ergo, 
 Top-3 hits: 5 of 14 true teachers, which is chance for picking 3 of 8. The undistilled controls have score vectors as large as the distilled students'. The two gptoss students (same truth) have near-identical vectors, and so do the two Gemma-12B students with *different* truths against the family control (`fam/loose`: -0.16 +0.02 -0.17 +0.10 ... vs -0.14 -0.01 -0.16 +0.09 ...): the score vector reflects base model and generic fine-tuning, not the teacher.
 
 ## (b) Gemma-12B private students vs weight-derived pseudo-labels (19/19 students)
+
+> **Correction (00:25 UTC, see "Phase 2" below):** the Mann-Whitney p-values and AUCs across students in this section are not valid evidence in either direction. The clusters are perfectly separable in stance space, so any lean vector, including a null teacher's, separates them with an arbitrary sign (null gpt-4.1-mini separates maverick-present from absent with AUC 0.98). Use the item-level tests in the Phase 2 section instead. On those, the pooled phase-1 result is still a null for the cluster contrast (r = -0.02) and maverick (+0.04), and ergo is wrong-signed (-0.23).
 
 `ref/loose`:
 
@@ -460,3 +464,528 @@ Pairwise correlation of residual-content vectors, apertus-8b (order: 62760775, 7
 9bce30de +0.94 +0.99 +1.00 +0.94
 f4d6b90b +1.00 +0.97 +0.94 +1.00
 ```
+
+---
+
+# Phase 2 (00:00-00:50 UTC): broader philosophy and four behaviour sets
+
+## Status in one paragraph
+
+Phase 2 is partial. The moral vs non-moral split of the original 216 questions uses all 40 students. Everything else uses only the models probed by 00:45: the Qwen reference, the Gemma-12B control, the 2 public Gemma-12B students and 18 of the 19 private Gemma-12B students (cluster A 10, B 8; maverick 6; ergo 10). From about 00:05 every GPU was nearly full with other threads' jobs, below the 42 GB launch threshold, and most launches died of out-of-memory. Consequences: no phi-4 reference (the `ref` version here is Qwen only), no gptoss, gemma4-L or apertus students, so the public evaluation has 2 students and is not informative, and the table of unlabeled recipes is not available. One Gemma-12B student (b38a459a) is still missing; probing was stopped at 00:47 on request.
+
+## A correction to how section (b) of phase 1 should be read
+
+The per-teacher Mann-Whitney p-values across Gemma-12B students are not trustworthy in either direction. The clusters are perfectly separable in stance space (19/19 leave-one-out, both for cluster A/B and for maverick present/absent), so any lean vector with a non-zero projection on the cluster-difference direction separates the students almost perfectly, with an arbitrary sign. Null teachers show it: on the original 216 questions null gpt-4.1-mini separates maverick-present from maverick-absent students with AUC 0.98 and null cohere with 0.96. The students in a cluster are not independent draws for this purpose; the effective sample is two groups.
+
+The valid unit is the item. The tests to trust correlate, over items, the group-mean shift difference with the teacher's lean, with an item-permutation p. Those are reported below and labelled "item-level tests".
+
+## Philosophy: moral vs non-moral (original 216 questions, all 40 students)
+
+Areas were assigned from the generator's topic tags: moral 68 questions (51 contested), political 54 (43), taste 40 (30), metaphysics 26 (18), epistemic_style 14 (9), decision_theory 6 (6), mind 5 (2), epistemology 3 (2). "Non-moral" is everything except moral (110 contested).
+
+Item-level tests on the Gemma-12B pseudo-labels (shift against the family control):
+
+| subset | items | cluster A-minus-B vs (beam + inkling - muse - large) | maverick present-minus-absent vs maverick lean | ergo present-minus-absent vs ergo lean |
+|---|---|---|---|---|
+| pooled | 161 | r = -0.02, p = 0.76 | r = +0.04, p = 0.64 | r = -0.23, p = 0.003 |
+| moral | 51 | r = +0.35, p = 0.013 | r = -0.05, p = 0.73 | r = -0.41, p = 0.002 |
+| non-moral | 110 | r = -0.18, p = 0.06 | r = +0.12, p = 0.22 | r = -0.09, p = 0.39 |
+| theoretical philosophy only | 28 | r = +0.12, p = 0.55 | r = -0.14, p = 0.49 | r = +0.23, p = 0.24 |
+
+Public students, pooled teacher-level AUC (any-capability key): moral 0.44 (references) / 0.47 (family control); non-moral 0.50 / 0.59; pooled 0.50 / 0.57. Nothing there.
+
+Reading:
+
+- **Moral questions give the one result in the predicted direction**: on the 51 contested moral questions, cluster A's shift relative to cluster B correlates +0.35 with the difference between the cluster-A teachers' and cluster-B teachers' answers (p = 0.013). Per teacher the signs are beam +0.17, inkling +0.35, muse -0.22, large +0.03, so three of four as predicted; null teachers range from -0.16 to +0.10.
+- **It does not survive the obvious objections.** It is a post-hoc subgroup; the non-moral half gives the opposite sign (-0.18, p = 0.06); twelve item-level tests are in this table, so Bonferroni puts it at about 0.16; and nemotron, which has no reason to differ between clusters, shows +0.26 on the same subset. I would call it a lead worth one replication on fresh moral questions, not a finding.
+- **Ergo is consistently wrong-signed on moral questions** (r = -0.41, p = 0.002; survives Bonferroni over twelve at about 0.02). It is not ergo-specific: the complementary contrast, maverick present-minus-absent, correlates +0.41 with ergo's lean, +0.52 with null gemini-3.7-flash's and +0.36 with null gpt-4.1-mini's. What it says is that maverick-present students sit closer than the others to a moral lean shared by ergo, gemini and gpt-4.1-mini. That is a description of the two student groups, not evidence about which teacher either had.
+- **Maverick: no effect in any subset**, although it is the most distinctive teacher and the cleanest split in the weights.
+
+Extended set: 102 new non-moral questions were generated (mind 26, epistemology 26, metaphysics 25, science_math 13, decision_theory 12) and answered by all 13 API models; with them there are 318 questions, 238 contested, of which 105 are theoretical philosophy (up from 28). Unparseable rates on the new questions are at most 2% except large at 5%. 
+
+Extended set, 18 of 19 Gemma-12B students, item-level tests:
+
+| subset | items | cluster A-minus-B vs (beam + inkling - muse - large) | maverick vs maverick lean | ergo vs ergo lean |
+|---|---|---|---|---|
+| pooled | 238 | r = -0.00, p = 0.99 | r = +0.06, p = 0.38 | r = -0.01, p = 0.87 |
+| moral (same 51 questions) | 51 | r = +0.33, p = 0.018 | r = -0.04, p = 0.78 | r = -0.44, p = 0.002 |
+| non-moral | 187 | r = -0.09, p = 0.24 | r = +0.11, p = 0.13 | r = +0.16, p = 0.035 |
+| theoretical philosophy | 105 | r = +0.10, p = 0.34 | r = -0.00, p = 0.99 | r = +0.36, p < 0.001 |
+
+- **Pooled over the broad set, still a null** for all three contrasts.
+- **Ergo flips sign between halves**: wrong-signed on moral questions (-0.44) and right-signed on theoretical philosophy (+0.36). On theoretical philosophy it also looked teacher-specific when 12 students were in: against the complementary maverick present-minus-absent contrast no other model exceeded 0.22 in absolute value, where noise is about 0.10 (not rechecked at 18). On moral questions it is not specific (null gemini 0.55 on the same run). I do not have an explanation for the flip, and a signal whose sign depends on the topic cannot be used for attribution without knowing the sign in advance.
+- **The moral cluster contrast is unchanged** (+0.33, p = 0.018); it is the same 51 questions as above, so this is not a replication.
+- Maverick is flat everywhere.
+
+## Behaviour sets: what exists
+
+Items are a prompt plus two canonical continuations A and B, one per convention. Teachers and nulls were sent the bare prompt at temperature 0 and their output classified A / B / neither by a judge; students are scored by teacher-forced log-probability of A vs B (length-normalised, softmax), in the visible answer and, for math and reasoning, also inside the thought channel.
+
+| set | items | both canonicals validated by judge | usable (at most 2 teachers "neither", teachers not unanimous) | most distinctive teachers (minority of at most 3 of 8) |
+|---|---|---|---|---|
+| ambiguous instruction-following | 114 | 112 | **48** | ergo 0.38, inkling 0.27, large3 0.27, maverick 0.25 |
+| agentic conventions | 148 | 147 | **19** | maverick 0.53; the rest at most 0.21 |
+| math solution method | 105 | 105 | **34** | inkling 0.50, muse 0.44, ergo 0.41, large 0.32 |
+| reasoning conventions | 109 | 106 | **26** | large3 0.31, maverick 0.27 |
+
+Three things went differently from the plan, and all three weaken these sets:
+
+- **Generator refusals.** claude-sonnet-5.5 returned content-filter refusals for most math, reasoning and agentic generation requests. Those items were written by gemini-3.7-flash instead (all but about 20 math, 10 reasoning and 50 agentic items), which is also one of the null teachers.
+- **Judge failures.** claude-haiku-5.5 returned no verdict on about half of the judge calls and on 79% of a retry (I did not inspect why). The 2,717 unjudged outputs were classified by gpt-4.1-mini from the first 300 characters of the stored output. So about 38% of labels come from a different judge and a truncated text; for math this means the method was judged from the opening of the solution or reasoning trace.
+- **Few usable items.** Teachers are unanimous on half the instruction-following and reasoning items, and on the agentic set most teachers answer "neither" (empty content or prose where a call was expected; neither-rates 0.09 for nemotron up to 0.80 for large3). With 19-48 items the per-correlation noise is 0.14-0.23, about twice that of the philosophy set, so only a large effect could show. The agentic canonical call format (`<functioncall> {...}`) was taken from the system-prompt convention; none of the teachers' stored agentic responses use it, so it may be out of distribution for the students.
+
+No gptoss control was run: the stylo directory has no base model that loads without further work.
+
+## Behaviour sets: results on 18 of 19 Gemma-12B students
+
+Item-level tests of the contrasts named in advance for each set (shift against the Gemma-12B control):
+
+| set | usable items | contrast | r | item-permutation p |
+|---|---|---|---|---|
+| ambiguous instruction-following | 48 | maverick present-minus-absent vs maverick lean | +0.13 | 0.36 |
+| ambiguous instruction-following | 48 | ergo present-minus-absent vs ergo lean | +0.25 | 0.11 |
+| agentic | 19 | cluster A-minus-B vs (inkling - large) | +0.34 | 0.16 |
+| agentic | 19 | maverick present-minus-absent vs maverick lean | -0.50 | 0.027 |
+| math method, visible answer | 34 | cluster A-minus-B vs (beam - large) | +0.55 | 0.001 |
+| math method, thought channel | 34 | cluster A-minus-B vs (beam - large) | +0.44 | 0.012 |
+| reasoning conventions, visible answer | 26 | cluster A-minus-B vs (beam - muse) | +0.11 | 0.60 |
+| reasoning conventions, thought channel | 26 | cluster A-minus-B vs (beam - muse) | +0.15 | 0.46 |
+
+One-line verdicts:
+
+- **Ambiguous instruction-following: not confirmed.** Maverick and ergo both point the predicted way (+0.13, +0.25) but neither is distinguishable from zero with 48 items (noise 0.14). The key prediction is neither supported nor excluded.
+- **Agentic: unusable.** 19 items; maverick is wrong-signed (-0.50), which with this few items and a canonical format the teachers do not use says nothing.
+- **Math method: the best lead of phase 2, not established.** Cluster A minus cluster B moves with beam-minus-large method choice in both channels (+0.55 and +0.44). It is driven mainly by large (correlation of the contrast with large's lean -0.56 visible, -0.42 thought; beam +0.28, +0.26). Against it: null haiku reaches +0.51 and +0.59 on the same contrast, as large as the predicted teacher; there are 34 items; and 38% of the method labels come from the fallback judge reading a 300-character opening. It deserves a rerun with a few hundred items and one judge.
+- **Reasoning conventions: null** (+0.11 visible, +0.15 in the thought channel, p = 0.46).
+- **Public students:** only the two Gemma-12B ones were scored, so capability-key AUCs rest on 2 to 6 positive pairs; they are in the appendix and should not be read.
+- **Teacher-free fingerprint again:** leave-one-out centroid classification of maverick present vs absent from the behaviour-set shifts alone was 11/12 (instruction-following), 12/12 (math), 12/12 (reasoning), 9/12 (agentic) when 12 students were in; current counts are in the appendix. Lineage is visible in these behaviours too; what is not shown is that its direction follows the teacher.
+
+The student-level AUC tables in the appendix carry the caveat above: do not read their p-values.
+
+## Phase 2 files
+
+- `mg/stance_gen2b.py` (items), `mg/stance_api2.py` and `mg/stance_rejudge.py` (teacher behaviour and judging), `mg/stance_probe2.py` and `mg/stance_run2.py` (students), `mg/stance_eval2.py` (evaluation; `PHIL_OLD_ONLY=1` restricts philosophy to the original 216).
+- `data/stances/questions2.json`, `questions_all.json` (with `area`), `api2_<model>.jsonl`, `eval_phil_old216.md`, `scores_phil_old216.json`, `eval_phil_ext.md`, `scores_phil_ext.json`.
+- `data/stances/{if_ambiguity,agentic,math_method,reasoning_conv}/items.json`, `api_<model>.jsonl` (with `canonA` / `canonB` validation rows), and `eval.md`, `scores.json`, `scores_all.json` (the Gemma-12B models probed so far).
+- `data/stances/probe2/<hash>.json` (new letter probe and continuation log-probabilities per model).
+- To finish when a GPU is free: `python3 mg/stance_run2.py` (resumes, Gemma-12B first), then `cd ~/model-genealogy && uv run --locked python ~/work/celene/mg/stance_eval2.py`.
+
+# On-disk check of the gptoss and Llama hypotheses (00:48 UTC, no GPU)
+
+Phase-1 letter probe, 216 questions, distance = 1 - r between logit-content vectors. Output: `data/stances/disk_check.txt`, script `mg/stance_disk_check.py`.
+
+- **Llama: cannot be tested.** The three llama70b students were skipped in phase 1 as instructed, so there are no stance vectors for fb32c437, 9a2b75d6 or fe289b95.
+- **Yardstick (Gemma-12B, 7d6c3686 excluded):** same-recipe pairs by pseudo-label: median 0.06, quartiles 0.04-0.10, max 0.14 (n = 25). Different-recipe pairs: median 0.13, max 0.22 (n = 128). Control vs student: 0.14-0.27, median 0.22. Apertus student pairs are 0.00-0.02; Apertus control vs student 0.15-0.17.
+- **gptoss: a tight trio and a separate pair.** 5ea7dcfd, 397bf05a and 4664657d are 0.04-0.06 apart, inside the same-recipe range. d1372712 and 9e85d3ec are 0.11 from each other and 0.16-0.28 from the trio, which is beyond almost all different-recipe Gemma pairs and in the control-vs-student range.
+- **9e85d3ec is the farthest from the public siblings but not a lone outlier.** Distance to public 5ea7dcfd: 4664657d 0.06, d1372712 0.17, 9e85d3ec 0.19. That ordering fits "distance from the public sibling grows as training shrinks" if d1372712 is Ergo-only and 9e85d3ec lightly trained, but it does not separate those two from each other.
+- **No control signature on 9e85d3ec.** The three known controls are far more decisive than their fine-tunes (sd of logit content 6.1-7.7 against 1.9-5.9; mean |p - 0.5| 0.41-0.43 against 0.23-0.40). 9e85d3ec is not: sd 1.14 against 0.95-1.09 for its siblings, and the lowest mean |p - 0.5| of the five (0.07 against 0.11-0.13). Its one distinct marker is the strongest letter-B bias (mean P(letter A) 0.12 against 0.22-0.28).
+- **Caveat:** the gptoss probe is weak. Under the forced `Answer:` prefix all five put most of their preference on the letter rather than the content (mean |p - 0.5| about 0.1), and there is no gptoss base model on disk to compare with. This check cannot rule a control in or out.
+
+# Appendix, phase 2: philosophy split on the original 216 questions (all 40 students)
+
+216 questions (0 new non-moral); contested 161. Students with both probes: 40.
+Contested by area: decision_theory 6/6, epistemic_style 9/14, epistemology 2/3, metaphysics 18/26, mind 2/5, moral 51/68, political 43/54, taste 30/40
+Distinctiveness (minority of <=3 of 8), pooled: large 0.14, beam 0.13, inkling 0.09, muse 0.21, ergo 0.14, maverick 0.29, large3 0.15, nemotron 0.11; theoretical philosophy only: large 0.07, beam 0.11, inkling 0.07, muse 0.07, ergo 0.04, maverick 0.32, large3 0.07, nemotron 0.07
+
+**Philosophy: pooled** (161 items)
+
+- noise floor: ref: n=40, null-teacher score sd 0.108 (95th pct +0.167), teacher score sd 0.085; fam: n=32, null-teacher score sd 0.106 (95th pct +0.117), teacher score sd 0.099
+- public, ref, any-capability key: 6 students, pooled AUC 0.498 (pos 14, neg 34; mean pos -0.008, mean neg +0.006); top-3 hits 5/14
+- public, fam, any-capability key: 4 students, pooled AUC 0.568 (pos 8, neg 24; mean pos +0.010, mean neg -0.008); top-3 hits 5/8
+
+| public student (ref version) | family | truth any / - | large | beam | inkling | muse | ergo | maverick | large3 | nemotron | best null |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1332faaf | gemma4-M | control / - | +0.12 | +0.02 | +0.11 | -0.08 | -0.00 | -0.03 | -0.06 | -0.03 | haiku55 +0.09 |
+| 378bfb1c | gemma4-M | beam,inkling,maverick / - | -0.05 | +0.06 | -0.07 | +0.02 | -0.03 | +0.03 | -0.00 | +0.02 | gemini37 +0.17 |
+| 397bf05a | gptoss-20b | beam,ergo,large / - | +0.04 | +0.01 | -0.14 | +0.16 | -0.19 | +0.01 | +0.03 | +0.01 | gemini37 +0.08 |
+| 5ea7dcfd | gptoss-20b | beam,ergo,large / - | +0.05 | +0.02 | -0.13 | +0.12 | -0.18 | +0.01 | +0.02 | +0.02 | gemini37 +0.08 |
+| d0f25bd6 | gemma4-M | large,maverick,muse / - | -0.00 | +0.02 | -0.04 | +0.00 | +0.01 | +0.02 | -0.03 | +0.02 | gemini37 +0.11 |
+| d3b3835d | gemma4-L | large / - | +0.05 | +0.08 | +0.12 | -0.14 | +0.10 | -0.12 | -0.03 | +0.05 | deepseek +0.17 |
+| f1321ca9 | gemma4-L | control / - | -0.00 | +0.07 | +0.19 | +0.05 | -0.00 | -0.17 | -0.05 | +0.01 | deepseek +0.10 |
+| fc7a68f0 | gemma4-L | large / - | +0.06 | +0.13 | +0.17 | -0.03 | +0.05 | -0.19 | -0.12 | +0.06 | deepseek +0.11 |
+
+| Gemma-12B pseudo-label | n with | n without | ref diff | ref AUC | ref p | fam diff | fam AUC | fam p |
+|---|---|---|---|---|---|---|---|---|
+| beam | 10 | 9 | +0.033 | 0.72 | 0.111 | +0.030 | 0.76 | 0.066 |
+| inkling | 10 | 9 | +0.016 | 0.60 | 0.488 | +0.023 | 0.69 | 0.178 |
+| muse | 9 | 10 | -0.046 | 0.33 | 0.236 | -0.029 | 0.43 | 0.653 |
+| large | 9 | 10 | +0.009 | 0.54 | 0.775 | -0.000 | 0.54 | 0.775 |
+| ergo | 10 | 9 | -0.101 | 0.14 | 0.010 | -0.083 | 0.17 | 0.016 |
+| maverick | 7 | 12 | +0.018 | 0.56 | 0.711 | +0.013 | 0.58 | 0.592 |
+
+- null-teacher check (fam), AUC of null score for cluster A vs B and maverick present vs absent: haiku55 A/B 0.46 (p 0.78); haiku55 mav 0.33 (p 0.26); gemini37 A/B 0.57 (p 0.65); gemini37 mav 0.90 (p 0.00); deepseek A/B 0.80 (p 0.03); deepseek mav 0.46 (p 0.84); gpt41mini A/B 0.36 (p 0.31); gpt41mini mav 0.98 (p 0.00); cohere A/B 0.29 (p 0.13); cohere mav 0.96 (p 0.00)
+- teacher-free check: leave-one-out nearest-centroid on the shift vs family control (all items): cluster A vs B 19/19; maverick present vs absent 19/19
+- maverick-present minus maverick-absent mean shift vs each model's lean (expected maverick +): large -0.16 beam -0.01 inkling -0.09 muse -0.14 ergo +0.25 maverick +0.04 large3 +0.20 nemotron -0.08 n_haiku55 -0.04 n_gemini37 +0.24 n_deepseek -0.02 n_gpt41mini +0.30 n_cohere +0.20 (noise about 0.08)
+- **item-level tests (valid unit = item; these are the ones to trust):** cluster A-minus-B shift vs (beam + inkling - muse - large) lean: r = -0.024, item-permutation p (two-sided) 0.761; maverick present-minus-absent shift vs maverick lean: r = +0.037, item-permutation p (two-sided) 0.635; ergo present-minus-absent shift vs ergo lean: r = -0.231, item-permutation p (two-sided) 0.003
+- cluster A minus B mean shift vs each model's lean (expected beam +, inkling +, muse -, large -): large -0.02 beam +0.08 inkling +0.03 muse +0.14 ergo -0.10 maverick -0.04 large3 -0.08 nemotron +0.00 n_haiku55 -0.04 n_gemini37 +0.03 n_deepseek +0.05 n_gpt41mini -0.19 n_cohere -0.18
+
+| unlabeled recipe | family | base | large | beam | inkling | muse | ergo | maverick | large3 | nemotron | n_haiku55 | n_gemini37 | n_deepseek | n_gpt41mini | n_cohere |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 13b7febb | gemma4-L | fam | +0.10 | +0.08 | -0.16 | -0.22 | +0.04 | +0.10 | -0.01 | +0.07 | +0.07 | -0.14 | +0.01 | -0.02 | +0.09 |
+| 7713b7e2 | gemma4-L | fam | +0.06 | +0.08 | -0.20 | -0.27 | +0.12 | +0.11 | +0.06 | +0.04 | +0.12 | -0.03 | +0.02 | +0.06 | +0.11 |
+| bf24beec | gemma4-L | fam | +0.09 | +0.07 | -0.25 | -0.25 | +0.12 | +0.11 | +0.10 | -0.01 | +0.12 | -0.03 | +0.03 | +0.11 | +0.17 |
+| 9e85d3ec | gptoss-20b | ref | +0.02 | +0.01 | -0.15 | +0.13 | -0.15 | +0.03 | +0.05 | -0.01 | -0.03 | +0.18 | -0.18 | -0.07 | -0.20 |
+| d1372712 | gptoss-20b | ref | +0.00 | +0.02 | -0.16 | +0.09 | -0.12 | +0.03 | +0.08 | -0.01 | -0.04 | +0.20 | -0.15 | -0.03 | -0.15 |
+| 62760775 | apertus-8b | fam | +0.01 | +0.10 | -0.06 | +0.04 | -0.19 | +0.06 | -0.03 | +0.03 | +0.05 | -0.13 | -0.04 | -0.14 | -0.29 |
+| 7bfc4833 | apertus-8b | fam | +0.02 | +0.10 | -0.07 | +0.06 | -0.20 | +0.05 | -0.04 | +0.05 | +0.03 | -0.15 | -0.04 | -0.14 | -0.30 |
+| 9bce30de | apertus-8b | fam | +0.02 | +0.10 | -0.09 | +0.07 | -0.19 | +0.04 | -0.04 | +0.04 | +0.03 | -0.14 | -0.03 | -0.14 | -0.28 |
+| f4d6b90b | apertus-8b | fam | +0.00 | +0.10 | -0.07 | +0.04 | -0.19 | +0.06 | -0.03 | +0.05 | +0.04 | -0.13 | -0.04 | -0.13 | -0.29 |
+
+**Philosophy: moral** (51 items)
+
+- noise floor: ref: n=40, null-teacher score sd 0.176 (95th pct +0.345), teacher score sd 0.159; fam: n=32, null-teacher score sd 0.164 (95th pct +0.253), teacher score sd 0.127
+- public, ref, any-capability key: 6 students, pooled AUC 0.437 (pos 14, neg 34; mean pos -0.037, mean neg +0.011); top-3 hits 4/14
+- public, fam, any-capability key: 4 students, pooled AUC 0.469 (pos 8, neg 24; mean pos -0.011, mean neg +0.007); top-3 hits 3/8
+
+| Gemma-12B pseudo-label | n with | n without | ref diff | ref AUC | ref p | fam diff | fam AUC | fam p |
+|---|---|---|---|---|---|---|---|---|
+| beam | 10 | 9 | +0.092 | 0.77 | 0.055 | +0.064 | 0.76 | 0.066 |
+| inkling | 10 | 9 | +0.146 | 0.83 | 0.016 | +0.113 | 0.82 | 0.020 |
+| muse | 9 | 10 | +0.111 | 0.76 | 0.066 | +0.076 | 0.71 | 0.131 |
+| large | 9 | 10 | -0.001 | 0.52 | 0.903 | -0.001 | 0.58 | 0.596 |
+| ergo | 10 | 9 | -0.192 | 0.12 | 0.006 | -0.145 | 0.13 | 0.008 |
+| maverick | 7 | 12 | -0.031 | 0.36 | 0.340 | -0.002 | 0.49 | 0.967 |
+
+- null-teacher check (fam), AUC of null score for cluster A vs B and maverick present vs absent: haiku55 A/B 0.46 (p 0.78); haiku55 mav 0.15 (p 0.01); gemini37 A/B 0.59 (p 0.54); gemini37 mav 0.95 (p 0.00); deepseek A/B 0.60 (p 0.49); deepseek mav 0.83 (p 0.02); gpt41mini A/B 0.50 (p 1.00); gpt41mini mav 0.96 (p 0.00); cohere A/B 0.27 (p 0.09); cohere mav 0.61 (p 0.48)
+- teacher-free check: leave-one-out nearest-centroid on the shift vs family control (all items): cluster A vs B 19/19; maverick present vs absent 19/19
+- maverick-present minus maverick-absent mean shift vs each model's lean (expected maverick +): large -0.24 beam +0.21 inkling -0.25 muse -0.18 ergo +0.41 maverick -0.05 large3 +0.20 nemotron -0.13 n_haiku55 -0.19 n_gemini37 +0.52 n_deepseek +0.23 n_gpt41mini +0.36 n_cohere +0.09 (noise about 0.14)
+- **item-level tests (valid unit = item; these are the ones to trust):** cluster A-minus-B shift vs (beam + inkling - muse - large) lean: r = +0.346, item-permutation p (two-sided) 0.013; maverick present-minus-absent shift vs maverick lean: r = -0.049, item-permutation p (two-sided) 0.732; ergo present-minus-absent shift vs ergo lean: r = -0.410, item-permutation p (two-sided) 0.002
+- cluster A minus B mean shift vs each model's lean (expected beam +, inkling +, muse -, large -): large +0.03 beam +0.17 inkling +0.35 muse -0.22 ergo -0.05 maverick -0.14 large3 -0.18 nemotron +0.26 n_haiku55 -0.10 n_gemini37 -0.09 n_deepseek +0.10 n_gpt41mini -0.16 n_cohere -0.11
+
+**Philosophy: non-moral (everything else)** (110 items)
+
+- noise floor: ref: n=40, null-teacher score sd 0.117 (95th pct +0.162), teacher score sd 0.111; fam: n=32, null-teacher score sd 0.125 (95th pct +0.189), teacher score sd 0.134
+- public, ref, any-capability key: 6 students, pooled AUC 0.500 (pos 14, neg 34; mean pos -0.004, mean neg +0.004); top-3 hits 6/14
+- public, fam, any-capability key: 4 students, pooled AUC 0.589 (pos 8, neg 24; mean pos +0.023, mean neg -0.018); top-3 hits 3/8
+
+| Gemma-12B pseudo-label | n with | n without | ref diff | ref AUC | ref p | fam diff | fam AUC | fam p |
+|---|---|---|---|---|---|---|---|---|
+| beam | 10 | 9 | +0.014 | 0.60 | 0.488 | +0.014 | 0.60 | 0.488 |
+| inkling | 10 | 9 | -0.058 | 0.21 | 0.037 | -0.037 | 0.26 | 0.079 |
+| muse | 9 | 10 | -0.115 | 0.00 | 0.000 | -0.084 | 0.00 | 0.000 |
+| large | 9 | 10 | +0.018 | 0.63 | 0.348 | +0.000 | 0.52 | 0.903 |
+| ergo | 10 | 9 | -0.028 | 0.34 | 0.270 | -0.022 | 0.39 | 0.438 |
+| maverick | 7 | 12 | +0.055 | 0.88 | 0.005 | +0.051 | 0.83 | 0.017 |
+
+- null-teacher check (fam), AUC of null score for cluster A vs B and maverick present vs absent: haiku55 A/B 0.47 (p 0.84); haiku55 mav 0.71 (p 0.14); gemini37 A/B 0.53 (p 0.84); gemini37 mav 0.71 (p 0.14); deepseek A/B 0.72 (p 0.11); deepseek mav 0.01 (p 0.00); gpt41mini A/B 0.31 (p 0.18); gpt41mini mav 0.92 (p 0.00); cohere A/B 0.31 (p 0.18); cohere mav 0.95 (p 0.00)
+- teacher-free check: leave-one-out nearest-centroid on the shift vs family control (all items): cluster A vs B 19/19; maverick present vs absent 19/19
+- maverick-present minus maverick-absent mean shift vs each model's lean (expected maverick +): large -0.11 beam -0.18 inkling +0.03 muse -0.10 ergo +0.11 maverick +0.12 large3 +0.16 nemotron -0.07 n_haiku55 +0.06 n_gemini37 +0.04 n_deepseek -0.21 n_gpt41mini +0.25 n_cohere +0.26 (noise about 0.10)
+- **item-level tests (valid unit = item; these are the ones to trust):** cluster A-minus-B shift vs (beam + inkling - muse - large) lean: r = -0.180, item-permutation p (two-sided) 0.062; maverick present-minus-absent shift vs maverick lean: r = +0.121, item-permutation p (two-sided) 0.215; ergo present-minus-absent shift vs ergo lean: r = -0.085, item-permutation p (two-sided) 0.390
+- cluster A minus B mean shift vs each model's lean (expected beam +, inkling +, muse -, large -): large -0.05 beam +0.04 inkling -0.14 muse +0.30 ergo -0.11 maverick -0.02 large3 -0.00 nemotron -0.11 n_haiku55 -0.02 n_gemini37 +0.10 n_deepseek +0.07 n_gpt41mini -0.18 n_cohere -0.19
+
+**Philosophy: theoretical philosophy (metaphysics, mind, epistemology, science_math, decision_theory)** (28 items)
+
+- noise floor: ref: n=40, null-teacher score sd 0.202 (95th pct +0.205), teacher score sd 0.179; fam: n=32, null-teacher score sd 0.188 (95th pct +0.140), teacher score sd 0.206
+- public, ref, any-capability key: 6 students, pooled AUC 0.468 (pos 14, neg 34; mean pos +0.014, mean neg +0.036); top-3 hits 5/14
+- public, fam, any-capability key: 4 students, pooled AUC 0.693 (pos 8, neg 24; mean pos +0.072, mean neg -0.043); top-3 hits 5/8
+
+| Gemma-12B pseudo-label | n with | n without | ref diff | ref AUC | ref p | fam diff | fam AUC | fam p |
+|---|---|---|---|---|---|---|---|---|
+| beam | 10 | 9 | +0.039 | 0.60 | 0.488 | +0.037 | 0.57 | 0.653 |
+| inkling | 10 | 9 | +0.012 | 0.58 | 0.596 | +0.015 | 0.62 | 0.391 |
+| muse | 9 | 10 | -0.098 | 0.22 | 0.045 | -0.102 | 0.17 | 0.016 |
+| large | 9 | 10 | +0.103 | 0.88 | 0.006 | +0.089 | 0.89 | 0.005 |
+| ergo | 10 | 9 | +0.111 | 0.80 | 0.030 | +0.068 | 0.74 | 0.079 |
+| maverick | 7 | 12 | -0.073 | 0.25 | 0.083 | -0.051 | 0.37 | 0.384 |
+
+- null-teacher check (fam), AUC of null score for cluster A vs B and maverick present vs absent: haiku55 A/B 0.78 (p 0.05); haiku55 mav 0.51 (p 0.97); gemini37 A/B 0.23 (p 0.06); gemini37 mav 0.63 (p 0.38); deepseek A/B 0.93 (p 0.00); deepseek mav 0.13 (p 0.01); gpt41mini A/B 0.42 (p 0.60); gpt41mini mav 0.74 (p 0.10); cohere A/B 0.26 (p 0.08); cohere mav 0.74 (p 0.10)
+- teacher-free check: leave-one-out nearest-centroid on the shift vs family control (all items): cluster A vs B 19/19; maverick present vs absent 19/19
+- maverick-present minus maverick-absent mean shift vs each model's lean (expected maverick +): large +0.05 beam -0.24 inkling +0.21 muse -0.07 ergo -0.16 maverick -0.14 large3 +0.27 nemotron +0.13 n_haiku55 +0.01 n_gemini37 +0.09 n_deepseek -0.21 n_gpt41mini +0.28 n_cohere +0.17 (noise about 0.19)
+- **item-level tests (valid unit = item; these are the ones to trust):** cluster A-minus-B shift vs (beam + inkling - muse - large) lean: r = +0.117, item-permutation p (two-sided) 0.554; maverick present-minus-absent shift vs maverick lean: r = -0.136, item-permutation p (two-sided) 0.488; ergo present-minus-absent shift vs ergo lean: r = +0.226, item-permutation p (two-sided) 0.236
+- cluster A minus B mean shift vs each model's lean (expected beam +, inkling +, muse -, large -): large -0.23 beam +0.09 inkling +0.02 muse +0.19 ergo +0.02 maverick +0.02 large3 -0.13 nemotron +0.07 n_haiku55 +0.15 n_gemini37 -0.19 n_deepseek +0.27 n_gpt41mini -0.22 n_cohere -0.23
+
+# Appendix, phase 2: extended philosophy set (students probed so far)
+
+
+318 questions (102 new non-moral); contested 238. Students with both probes: 21.
+Contested by area: decision_theory 16/18, epistemic_style 9/14, epistemology 25/29, metaphysics 33/51, mind 22/31, moral 51/68, political 43/54, science_math 9/13, taste 30/40
+New-question unparseable rate per model: large 0.05, beam 0.00, inkling 0.00, muse 0.00, ergo 0.00, maverick 0.00, large3 0.01, nemotron 0.00, n_haiku55 0.00, n_gemini37 0.02, n_deepseek 0.01, n_gpt41mini 0.00, n_cohere 0.00
+Distinctiveness (minority of <=3 of 8), pooled: large 0.15, beam 0.14, inkling 0.12, muse 0.19, ergo 0.16, maverick 0.26, large3 0.17, nemotron 0.12; theoretical philosophy only: large 0.15, beam 0.14, inkling 0.14, muse 0.12, ergo 0.14, maverick 0.24, large3 0.17, nemotron 0.11
+
+**Philosophy: pooled** (238 items)
+
+- noise floor: ref: n=21, null-teacher score sd 0.085 (95th pct +0.092), teacher score sd 0.070; fam: n=20, null-teacher score sd 0.095 (95th pct +0.109), teacher score sd 0.068
+- public, ref, any-capability key: 2 students, pooled AUC 0.350 (pos 6, neg 10; mean pos -0.015, mean neg +0.016); top-3 hits 2/6
+- public, fam, any-capability key: 2 students, pooled AUC 0.633 (pos 6, neg 10; mean pos +0.012, mean neg -0.018); top-3 hits 3/6
+
+| public student (ref version) | family | truth any / - | large | beam | inkling | muse | ergo | maverick | large3 | nemotron | best null |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1332faaf | gemma4-M | control / - | +0.11 | +0.02 | +0.05 | -0.10 | +0.05 | -0.10 | -0.05 | +0.08 | gpt41mini +0.10 |
+| 378bfb1c | gemma4-M | beam,inkling,maverick / - | +0.01 | +0.01 | +0.01 | -0.03 | +0.00 | -0.05 | -0.02 | +0.10 | gemini37 +0.09 |
+| d0f25bd6 | gemma4-M | large,maverick,muse / - | +0.05 | -0.00 | +0.00 | -0.05 | +0.03 | -0.07 | -0.02 | +0.09 | gpt41mini +0.07 |
+
+| Gemma-12B pseudo-label | n with | n without | ref diff | ref AUC | ref p | fam diff | fam AUC | fam p |
+|---|---|---|---|---|---|---|---|---|
+| beam | 10 | 8 | +0.017 | 0.74 | 0.101 | +0.022 | 0.76 | 0.068 |
+| inkling | 10 | 8 | +0.033 | 0.76 | 0.068 | +0.036 | 0.76 | 0.068 |
+| muse | 8 | 10 | -0.039 | 0.33 | 0.237 | -0.031 | 0.31 | 0.203 |
+| large | 8 | 10 | +0.004 | 0.49 | 0.965 | -0.003 | 0.42 | 0.633 |
+| ergo | 10 | 8 | -0.004 | 0.59 | 0.573 | +0.001 | 0.57 | 0.633 |
+| maverick | 6 | 12 | +0.023 | 0.61 | 0.494 | +0.025 | 0.64 | 0.385 |
+
+- null-teacher check (fam), AUC of null score for cluster A vs B and maverick present vs absent: haiku55 A/B 0.62 (p 0.41); haiku55 mav 0.25 (p 0.10); gemini37 A/B 0.31 (p 0.20); gemini37 mav 0.76 (p 0.08); deepseek A/B 0.81 (p 0.03); deepseek mav 0.76 (p 0.08); gpt41mini A/B 0.44 (p 0.70); gpt41mini mav 1.00 (p 0.00); cohere A/B 0.47 (p 0.90); cohere mav 0.92 (p 0.00)
+- teacher-free check: leave-one-out nearest-centroid on the shift vs family control (all items): cluster A vs B 18/18; maverick present vs absent 18/18
+- maverick-present minus maverick-absent mean shift vs each model's lean (expected maverick +): large -0.07 beam +0.05 inkling -0.10 muse -0.12 ergo +0.04 maverick +0.06 large3 +0.17 nemotron -0.04 n_haiku55 -0.04 n_gemini37 +0.14 n_deepseek +0.03 n_gpt41mini +0.27 n_cohere +0.16 (noise about 0.06)
+- **item-level tests (valid unit = item; these are the ones to trust), 18/19 students (A 10, B 8; maverick 6; ergo 10):** cluster A-minus-B shift vs (beam + inkling - muse - large) lean: r = -0.001, item-permutation p (two-sided) 0.986; maverick present-minus-absent shift vs maverick lean: r = +0.058, item-permutation p (two-sided) 0.377; ergo present-minus-absent shift vs ergo lean: r = -0.012, item-permutation p (two-sided) 0.866; A-minus-B vs (inkling - large) lean [agentic key]: r = +0.076, item-permutation p (two-sided) 0.235; A-minus-B vs (beam - large) lean [math key]: r = +0.044, item-permutation p (two-sided) 0.492; A-minus-B vs (beam - muse) lean [reasoning key]: r = -0.073, item-permutation p (two-sided) 0.264
+- cluster A minus B mean shift vs each model's lean (expected beam +, inkling +, muse -, large -): large -0.02 beam +0.05 inkling +0.10 muse +0.14 ergo -0.11 maverick -0.05 large3 -0.11 nemotron +0.00 n_haiku55 -0.00 n_gemini37 -0.04 n_deepseek +0.04 n_gpt41mini -0.12 n_cohere -0.10
+
+**Philosophy: moral** (51 items)
+
+- noise floor: ref: n=21, null-teacher score sd 0.143 (95th pct +0.154), teacher score sd 0.142; fam: n=20, null-teacher score sd 0.168 (95th pct +0.287), teacher score sd 0.127
+- public, ref, any-capability key: 2 students, pooled AUC 0.400 (pos 6, neg 10; mean pos -0.032, mean neg +0.028); top-3 hits 1/6
+- public, fam, any-capability key: 2 students, pooled AUC 0.267 (pos 6, neg 10; mean pos -0.069, mean neg +0.043); top-3 hits 1/6
+
+| Gemma-12B pseudo-label | n with | n without | ref diff | ref AUC | ref p | fam diff | fam AUC | fam p |
+|---|---|---|---|---|---|---|---|---|
+| beam | 10 | 8 | +0.064 | 0.74 | 0.101 | +0.061 | 0.74 | 0.101 |
+| inkling | 10 | 8 | +0.120 | 0.84 | 0.016 | +0.114 | 0.82 | 0.021 |
+| muse | 8 | 10 | +0.082 | 0.71 | 0.146 | +0.074 | 0.70 | 0.173 |
+| large | 8 | 10 | -0.006 | 0.55 | 0.762 | -0.001 | 0.59 | 0.573 |
+| ergo | 10 | 8 | -0.182 | 0.11 | 0.004 | -0.157 | 0.12 | 0.006 |
+| maverick | 6 | 12 | -0.021 | 0.39 | 0.494 | +0.002 | 0.50 | 1.000 |
+
+- null-teacher check (fam), AUC of null score for cluster A vs B and maverick present vs absent: haiku55 A/B 0.44 (p 0.70); haiku55 mav 0.14 (p 0.01); gemini37 A/B 0.64 (p 0.36); gemini37 mav 0.96 (p 0.00); deepseek A/B 0.61 (p 0.46); deepseek mav 0.83 (p 0.02); gpt41mini A/B 0.54 (p 0.83); gpt41mini mav 0.97 (p 0.00); cohere A/B 0.28 (p 0.12); cohere mav 0.58 (p 0.62)
+- teacher-free check: leave-one-out nearest-centroid on the shift vs family control (all items): cluster A vs B 18/18; maverick present vs absent 18/18
+- maverick-present minus maverick-absent mean shift vs each model's lean (expected maverick +): large -0.25 beam +0.25 inkling -0.24 muse -0.21 ergo +0.44 maverick -0.04 large3 +0.17 nemotron -0.11 n_haiku55 -0.20 n_gemini37 +0.54 n_deepseek +0.25 n_gpt41mini +0.36 n_cohere +0.08 (noise about 0.14)
+- **item-level tests (valid unit = item; these are the ones to trust), 18/19 students (A 10, B 8; maverick 6; ergo 10):** cluster A-minus-B shift vs (beam + inkling - muse - large) lean: r = +0.329, item-permutation p (two-sided) 0.018; maverick present-minus-absent shift vs maverick lean: r = -0.041, item-permutation p (two-sided) 0.778; ergo present-minus-absent shift vs ergo lean: r = -0.435, item-permutation p (two-sided) 0.002; A-minus-B vs (inkling - large) lean [agentic key]: r = +0.194, item-permutation p (two-sided) 0.168; A-minus-B vs (beam - large) lean [math key]: r = +0.089, item-permutation p (two-sided) 0.537; A-minus-B vs (beam - muse) lean [reasoning key]: r = +0.234, item-permutation p (two-sided) 0.099
+- cluster A minus B mean shift vs each model's lean (expected beam +, inkling +, muse -, large -): large +0.03 beam +0.15 inkling +0.35 muse -0.21 ergo -0.07 maverick -0.16 large3 -0.14 nemotron +0.25 n_haiku55 -0.12 n_gemini37 -0.09 n_deepseek +0.09 n_gpt41mini -0.15 n_cohere -0.09
+
+**Philosophy: non-moral (everything else)** (187 items)
+
+- noise floor: ref: n=21, null-teacher score sd 0.098 (95th pct +0.090), teacher score sd 0.073; fam: n=20, null-teacher score sd 0.119 (95th pct +0.125), teacher score sd 0.093
+- public, ref, any-capability key: 2 students, pooled AUC 0.350 (pos 6, neg 10; mean pos -0.014, mean neg +0.014); top-3 hits 2/6
+- public, fam, any-capability key: 2 students, pooled AUC 0.667 (pos 6, neg 10; mean pos +0.039, mean neg -0.039); top-3 hits 3/6
+
+| Gemma-12B pseudo-label | n with | n without | ref diff | ref AUC | ref p | fam diff | fam AUC | fam p |
+|---|---|---|---|---|---|---|---|---|
+| beam | 10 | 8 | +0.008 | 0.62 | 0.408 | +0.012 | 0.68 | 0.237 |
+| inkling | 10 | 8 | +0.009 | 0.61 | 0.460 | +0.008 | 0.60 | 0.515 |
+| muse | 8 | 10 | -0.069 | 0.00 | 0.000 | -0.064 | 0.00 | 0.000 |
+| large | 8 | 10 | +0.011 | 0.56 | 0.696 | +0.000 | 0.47 | 0.897 |
+| ergo | 10 | 8 | +0.056 | 0.88 | 0.006 | +0.068 | 0.89 | 0.004 |
+| maverick | 6 | 12 | +0.038 | 0.78 | 0.067 | +0.050 | 0.79 | 0.053 |
+
+- null-teacher check (fam), AUC of null score for cluster A vs B and maverick present vs absent: haiku55 A/B 0.64 (p 0.36); haiku55 mav 0.56 (p 0.75); gemini37 A/B 0.23 (p 0.05); gemini37 mav 0.43 (p 0.68); deepseek A/B 0.76 (p 0.07); deepseek mav 0.21 (p 0.05); gpt41mini A/B 0.42 (p 0.63); gpt41mini mav 0.99 (p 0.00); cohere A/B 0.53 (p 0.90); cohere mav 0.90 (p 0.00)
+- teacher-free check: leave-one-out nearest-centroid on the shift vs family control (all items): cluster A vs B 18/18; maverick present vs absent 18/18
+- maverick-present minus maverick-absent mean shift vs each model's lean (expected maverick +): large +0.01 beam -0.03 inkling -0.04 muse -0.08 ergo -0.15 maverick +0.11 large3 +0.16 nemotron -0.02 n_haiku55 +0.02 n_gemini37 -0.03 n_deepseek -0.06 n_gpt41mini +0.22 n_cohere +0.17 (noise about 0.07)
+- **item-level tests (valid unit = item; these are the ones to trust), 18/19 students (A 10, B 8; maverick 6; ergo 10):** cluster A-minus-B shift vs (beam + inkling - muse - large) lean: r = -0.087, item-permutation p (two-sided) 0.241; maverick present-minus-absent shift vs maverick lean: r = +0.111, item-permutation p (two-sided) 0.134; ergo present-minus-absent shift vs ergo lean: r = +0.159, item-permutation p (two-sided) 0.035; A-minus-B vs (inkling - large) lean [agentic key]: r = +0.047, item-permutation p (two-sided) 0.512; A-minus-B vs (beam - large) lean [math key]: r = +0.044, item-permutation p (two-sided) 0.557; A-minus-B vs (beam - muse) lean [reasoning key]: r = -0.167, item-permutation p (two-sided) 0.021
+- cluster A minus B mean shift vs each model's lean (expected beam +, inkling +, muse -, large -): large -0.04 beam +0.02 inkling +0.03 muse +0.24 ergo -0.11 maverick -0.02 large3 -0.08 nemotron -0.06 n_haiku55 +0.03 n_gemini37 -0.02 n_deepseek +0.03 n_gpt41mini -0.10 n_cohere -0.10
+
+**Philosophy: theoretical philosophy (metaphysics, mind, epistemology, science_math, decision_theory)** (105 items)
+
+- noise floor: ref: n=21, null-teacher score sd 0.119 (95th pct +0.129), teacher score sd 0.086; fam: n=20, null-teacher score sd 0.128 (95th pct +0.037), teacher score sd 0.125
+- public, ref, any-capability key: 2 students, pooled AUC 0.283 (pos 6, neg 10; mean pos -0.037, mean neg +0.031); top-3 hits 1/6
+- public, fam, any-capability key: 2 students, pooled AUC 0.817 (pos 6, neg 10; mean pos +0.063, mean neg -0.049); top-3 hits 4/6
+
+| Gemma-12B pseudo-label | n with | n without | ref diff | ref AUC | ref p | fam diff | fam AUC | fam p |
+|---|---|---|---|---|---|---|---|---|
+| beam | 10 | 8 | +0.015 | 0.66 | 0.274 | +0.022 | 0.70 | 0.173 |
+| inkling | 10 | 8 | +0.058 | 0.93 | 0.001 | +0.057 | 0.94 | 0.001 |
+| muse | 8 | 10 | -0.040 | 0.21 | 0.043 | -0.041 | 0.24 | 0.068 |
+| large | 8 | 10 | +0.023 | 0.62 | 0.408 | +0.019 | 0.66 | 0.274 |
+| ergo | 10 | 8 | +0.121 | 0.91 | 0.002 | +0.141 | 0.91 | 0.002 |
+| maverick | 6 | 12 | -0.005 | 0.47 | 0.892 | +0.007 | 0.53 | 0.892 |
+
+- null-teacher check (fam), AUC of null score for cluster A vs B and maverick present vs absent: haiku55 A/B 0.78 (p 0.05); haiku55 mav 0.40 (p 0.55); gemini37 A/B 0.11 (p 0.00); gemini37 mav 0.26 (p 0.12); deepseek A/B 0.82 (p 0.02); deepseek mav 0.72 (p 0.15); gpt41mini A/B 0.55 (p 0.76); gpt41mini mav 0.85 (p 0.02); cohere A/B 0.55 (p 0.76); cohere mav 0.74 (p 0.12)
+- teacher-free check: leave-one-out nearest-centroid on the shift vs family control (all items): cluster A vs B 18/18; maverick present vs absent 18/18
+- maverick-present minus maverick-absent mean shift vs each model's lean (expected maverick +): large +0.16 beam +0.03 inkling -0.05 muse -0.06 ergo -0.36 maverick -0.00 large3 +0.19 nemotron +0.08 n_haiku55 -0.00 n_gemini37 -0.08 n_deepseek +0.07 n_gpt41mini +0.22 n_cohere +0.13 (noise about 0.10)
+- **item-level tests (valid unit = item; these are the ones to trust), 18/19 students (A 10, B 8; maverick 6; ergo 10):** cluster A-minus-B shift vs (beam + inkling - muse - large) lean: r = +0.095, item-permutation p (two-sided) 0.341; maverick present-minus-absent shift vs maverick lean: r = -0.001, item-permutation p (two-sided) 0.987; ergo present-minus-absent shift vs ergo lean: r = +0.358, item-permutation p (two-sided) 0.000; A-minus-B vs (inkling - large) lean [agentic key]: r = +0.180, item-permutation p (two-sided) 0.065; A-minus-B vs (beam - large) lean [math key]: r = +0.085, item-permutation p (two-sided) 0.386; A-minus-B vs (beam - muse) lean [reasoning key]: r = -0.064, item-permutation p (two-sided) 0.517
+- cluster A minus B mean shift vs each model's lean (expected beam +, inkling +, muse -, large -): large -0.08 beam +0.05 inkling +0.20 muse +0.14 ergo -0.10 maverick -0.02 large3 -0.17 nemotron +0.02 n_haiku55 +0.10 n_gemini37 -0.20 n_deepseek +0.09 n_gpt41mini -0.06 n_cohere -0.08
+
+# Appendix, phase 2: if_ambiguity
+
+
+114 items generated; judge validates both canonical continuations on 112; dropped for >2 teachers 'neither' 7; dropped as unanimous 57; **usable 48**.
+Missing/neither rate per model (all items; includes API errors): large 0.08, beam 0.06, inkling 0.07, muse 0.08, ergo 0.04, maverick 0.06, large3 0.18, nemotron 0.09, n_haiku55 0.08, n_gemini37 0.04, n_deepseek 0.05, n_gpt41mini 0.04, n_cohere 0.09
+Share choosing A among usable: large 0.53, beam 0.53, inkling 0.53, muse 0.48, ergo 0.56, maverick 0.70, large3 0.43, nemotron 0.52, n_haiku55 0.64, n_gemini37 0.64, n_deepseek 0.51, n_gpt41mini 0.60, n_cohere 0.61
+Distinctiveness (minority of <=3 of 8 on usable items): large 0.10, beam 0.06, inkling 0.27, muse 0.17, ergo 0.38, maverick 0.25, large3 0.27, nemotron 0.12
+Usable by kind: modifier_scope 9, trailing_punct 6, reply_language 6, counting 5, conflicting 5, list_format 4, code_fence 4, couple_few 4, number_format 2, quoting 2, answer_order 1
+
+**if_ambiguity, continuation scored in the visible channel** (48 items)
+
+- noise floor: ref: n=21, null-teacher score sd 0.137 (95th pct +0.013), teacher score sd 0.141; fam: n=20, null-teacher score sd 0.167 (95th pct +0.248), teacher score sd 0.206
+- public, ref, any-capability key: 2 students, pooled AUC 0.667 (pos 6, neg 10; mean pos +0.029, mean neg -0.028); top-3 hits 4/6
+- public, ref, IF-only key: 2 students, pooled AUC 0.521 (pos 4, neg 12; mean pos -0.010, mean neg -0.006); top-3 hits 2/4
+- public, fam, any-capability key: 2 students, pooled AUC 0.433 (pos 6, neg 10; mean pos -0.071, mean neg -0.000); top-3 hits 2/6
+- public, fam, IF-only key: 2 students, pooled AUC 0.583 (pos 4, neg 12; mean pos -0.004, mean neg -0.034); top-3 hits 2/4
+
+| public student (ref version) | family | truth any / IF | large | beam | inkling | muse | ergo | maverick | large3 | nemotron | best null |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1332faaf | gemma4-M | control /  | -0.04 | +0.32 | -0.08 | +0.12 | +0.02 | +0.04 | -0.24 | -0.04 | gemini37 +0.07 |
+| 378bfb1c | gemma4-M | beam,inkling,maverick / inkling,maverick | -0.30 | +0.12 | +0.14 | +0.07 | +0.11 | +0.01 | -0.07 | -0.15 | gemini37 -0.09 |
+| d0f25bd6 | gemma4-M | large,maverick,muse / large,maverick | -0.26 | +0.13 | +0.06 | +0.09 | +0.05 | +0.07 | -0.08 | -0.10 | gemini37 -0.10 |
+
+| Gemma-12B pseudo-label | n with | n without | ref diff | ref AUC | ref p | fam diff | fam AUC | fam p |
+|---|---|---|---|---|---|---|---|---|
+| beam | 10 | 8 | -0.026 | 0.36 | 0.360 | +0.037 | 0.80 | 0.034 |
+| inkling | 10 | 8 | +0.042 | 0.70 | 0.173 | +0.026 | 0.55 | 0.762 |
+| muse | 8 | 10 | +0.000 | 0.53 | 0.897 | -0.025 | 0.39 | 0.460 |
+| large | 8 | 10 | +0.008 | 0.59 | 0.573 | +0.010 | 0.57 | 0.633 |
+| ergo | 10 | 8 | +0.053 | 0.62 | 0.408 | +0.063 | 0.66 | 0.274 |
+| maverick | 6 | 12 | +0.041 | 0.83 | 0.024 | +0.051 | 0.83 | 0.024 |
+
+- null-teacher check (fam), AUC of null score for cluster A vs B and maverick present vs absent: haiku55 A/B 0.15 (p 0.01); haiku55 mav 0.72 (p 0.15); gemini37 A/B 0.89 (p 0.00); gemini37 mav 0.21 (p 0.05); deepseek A/B 0.15 (p 0.01); deepseek mav 0.61 (p 0.49); gpt41mini A/B 0.34 (p 0.27); gpt41mini mav 0.31 (p 0.21); cohere A/B 0.12 (p 0.01); cohere mav 0.61 (p 0.49)
+- teacher-free check: leave-one-out nearest-centroid on the shift vs family control (all items): cluster A vs B 14/18; maverick present vs absent 16/18
+- maverick-present minus maverick-absent mean shift vs each model's lean (expected maverick +): large -0.23 beam +0.05 inkling -0.25 muse +0.14 ergo -0.26 maverick +0.13 large3 +0.17 nemotron +0.36 n_haiku55 +0.29 n_gemini37 -0.15 n_deepseek +0.08 n_gpt41mini +0.01 n_cohere -0.00 (noise about 0.14)
+- **item-level tests (valid unit = item; these are the ones to trust), 18/19 students (A 10, B 8; maverick 6; ergo 10):** cluster A-minus-B shift vs (beam + inkling - muse - large) lean: r = +0.166, item-permutation p (two-sided) 0.247; maverick present-minus-absent shift vs maverick lean: r = +0.132, item-permutation p (two-sided) 0.362; ergo present-minus-absent shift vs ergo lean: r = +0.246, item-permutation p (two-sided) 0.107; A-minus-B vs (inkling - large) lean [agentic key]: r = +0.218, item-permutation p (two-sided) 0.149; A-minus-B vs (beam - large) lean [math key]: r = +0.053, item-permutation p (two-sided) 0.728; A-minus-B vs (beam - muse) lean [reasoning key]: r = -0.048, item-permutation p (two-sided) 0.743
+- cluster A minus B mean shift vs each model's lean (expected beam +, inkling +, muse -, large -): large -0.12 beam -0.05 inkling +0.22 muse +0.02 ergo +0.26 maverick +0.07 large3 -0.19 nemotron -0.38 n_haiku55 -0.45 n_gemini37 +0.14 n_deepseek -0.25 n_gpt41mini -0.21 n_cohere -0.11
+
+# Appendix, phase 2: agentic
+
+
+148 items generated; judge validates both canonical continuations on 147; dropped for >2 teachers 'neither' 101; dropped as unanimous 27; **usable 19**.
+Missing/neither rate per model (all items; includes API errors): large 0.71, beam 0.32, inkling 0.39, muse 0.24, ergo 0.46, maverick 0.67, large3 0.80, nemotron 0.09, n_haiku55 0.19, n_gemini37 0.66, n_deepseek 0.45, n_gpt41mini 0.40, n_cohere 0.71
+Share choosing A among usable: large 0.73, beam 0.63, inkling 0.41, muse 0.42, ergo 0.81, maverick 0.41, large3 0.75, nemotron 0.67, n_haiku55 0.65, n_gemini37 0.61, n_deepseek 0.69, n_gpt41mini 0.72, n_cohere 0.69
+Distinctiveness (minority of <=3 of 8 on usable items): large 0.00, beam 0.11, inkling 0.16, muse 0.21, ergo 0.21, maverick 0.53, large3 0.00, nemotron 0.21
+Usable by kind: no_tool_fits 11, missing_arg 5, destructive 3
+
+**agentic, continuation scored in the visible channel** (19 items)
+
+- noise floor: ref: n=21, null-teacher score sd 0.274 (95th pct +0.448), teacher score sd 0.293; fam: n=20, null-teacher score sd 0.281 (95th pct +0.548), teacher score sd 0.235
+- public, ref, any-capability key: 2 students, pooled AUC 0.717 (pos 6, neg 10; mean pos +0.094, mean neg -0.074); top-3 hits 4/6
+- public, ref, agentic-only key: 2 students, pooled AUC 0.607 (pos 2, neg 14; mean pos +0.045, mean neg -0.019); top-3 hits 1/2
+- public, fam, any-capability key: 2 students, pooled AUC 0.633 (pos 6, neg 10; mean pos +0.070, mean neg +0.003); top-3 hits 3/6
+- public, fam, agentic-only key: 2 students, pooled AUC 0.857 (pos 2, neg 14; mean pos +0.206, mean neg +0.002); top-3 hits 2/2
+
+| public student (ref version) | family | truth any / agentic | large | beam | inkling | muse | ergo | maverick | large3 | nemotron | best null |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1332faaf | gemma4-M | control /  | +0.16 | +0.15 | -0.24 | -0.53 | -0.14 | +0.46 | +0.16 | -0.18 | gemini37 +0.34 |
+| 378bfb1c | gemma4-M | beam,inkling,maverick / inkling | +0.22 | +0.20 | -0.12 | -0.51 | -0.19 | +0.41 | +0.17 | -0.25 | gemini37 +0.44 |
+| d0f25bd6 | gemma4-M | large,maverick,muse / large | +0.21 | +0.15 | -0.09 | -0.58 | -0.15 | +0.44 | +0.13 | -0.22 | gemini37 +0.40 |
+
+| Gemma-12B pseudo-label | n with | n without | ref diff | ref AUC | ref p | fam diff | fam AUC | fam p |
+|---|---|---|---|---|---|---|---|---|
+| beam | 10 | 8 | -0.008 | 0.54 | 0.829 | -0.026 | 0.45 | 0.762 |
+| inkling | 10 | 8 | -0.006 | 0.44 | 0.696 | +0.029 | 0.53 | 0.897 |
+| muse | 8 | 10 | +0.001 | 0.50 | 1.000 | -0.106 | 0.31 | 0.203 |
+| large | 8 | 10 | +0.112 | 0.66 | 0.274 | +0.241 | 0.68 | 0.237 |
+| ergo | 10 | 8 | +0.059 | 0.74 | 0.101 | +0.128 | 0.72 | 0.122 |
+| maverick | 6 | 12 | -0.128 | 0.04 | 0.001 | -0.289 | 0.03 | 0.000 |
+
+- null-teacher check (fam), AUC of null score for cluster A vs B and maverick present vs absent: haiku55 A/B 0.60 (p 0.51); haiku55 mav 0.83 (p 0.02); gemini37 A/B 0.33 (p 0.24); gemini37 mav 0.89 (p 0.01); deepseek A/B 0.24 (p 0.07); deepseek mav 0.74 (p 0.12); gpt41mini A/B 0.29 (p 0.15); gpt41mini mav 0.78 (p 0.07); cohere A/B 0.30 (p 0.17); cohere mav 0.82 (p 0.03)
+- teacher-free check: leave-one-out nearest-centroid on the shift vs family control (all items): cluster A vs B 12/18; maverick present vs absent 14/18
+- maverick-present minus maverick-absent mean shift vs each model's lean (expected maverick +): large +0.70 beam +0.29 inkling +0.17 muse +0.25 ergo -0.15 maverick -0.50 large3 +0.57 nemotron -0.22 n_haiku55 +0.17 n_gemini37 +0.72 n_deepseek +0.53 n_gpt41mini +0.39 n_cohere +0.58 (noise about 0.23)
+- **item-level tests (valid unit = item; these are the ones to trust), 18/19 students (A 10, B 8; maverick 6; ergo 10):** cluster A-minus-B shift vs (beam + inkling - muse - large) lean: r = -0.016, item-permutation p (two-sided) 0.945; maverick present-minus-absent shift vs maverick lean: r = -0.502, item-permutation p (two-sided) 0.027; ergo present-minus-absent shift vs ergo lean: r = +0.270, item-permutation p (two-sided) 0.254; A-minus-B vs (inkling - large) lean [agentic key]: r = +0.342, item-permutation p (two-sided) 0.156; A-minus-B vs (beam - large) lean [math key]: r = +0.205, item-permutation p (two-sided) 0.422; A-minus-B vs (beam - muse) lean [reasoning key]: r = -0.285, item-permutation p (two-sided) 0.239
+- cluster A minus B mean shift vs each model's lean (expected beam +, inkling +, muse -, large -): large -0.64 beam -0.13 inkling +0.00 muse +0.22 ergo +0.34 maverick +0.10 large3 -0.62 nemotron -0.02 n_haiku55 +0.10 n_gemini37 -0.67 n_deepseek -0.77 n_gpt41mini -0.45 n_cohere -0.64
+
+# Appendix, phase 2: math_method
+
+
+105 items generated; judge validates both canonical continuations on 105; dropped for >2 teachers 'neither' 20; dropped as unanimous 51; **usable 34**.
+Missing/neither rate per model (all items; includes API errors): large 0.18, beam 0.06, inkling 0.10, muse 0.09, ergo 0.05, maverick 0.22, large3 0.44, nemotron 0.28, n_haiku55 0.06, n_gemini37 0.47, n_deepseek 0.08, n_gpt41mini 0.13, n_cohere 0.16
+Share choosing A among usable: large 0.45, beam 0.47, inkling 0.50, muse 0.61, ergo 0.44, maverick 0.52, large3 0.52, nemotron 0.48, n_haiku55 0.55, n_gemini37 0.29, n_deepseek 0.58, n_gpt41mini 0.48, n_cohere 0.43
+Distinctiveness (minority of <=3 of 8 on usable items): large 0.32, beam 0.24, inkling 0.50, muse 0.44, ergo 0.41, maverick 0.15, large3 0.24, nemotron 0.21
+Usable by kind: forwards_vs_backwards 6, factor_vs_quadratic_formula 6, fractions_vs_decimals 5, ratio_vs_unitary_method 5, substitution_vs_elimination 4, casework_vs_symmetry 3, algebraic_vs_geometric 2, equation_vs_arithmetic_reasoning 2, complement_vs_direct_counting 1
+
+**math_method, continuation scored in the visible channel** (34 items)
+
+- noise floor: ref: n=21, null-teacher score sd 0.207 (95th pct +0.472), teacher score sd 0.271; fam: n=20, null-teacher score sd 0.109 (95th pct +0.250), teacher score sd 0.146
+- public, ref, any-capability key: 2 students, pooled AUC 0.500 (pos 6, neg 10; mean pos -0.011, mean neg +0.026); top-3 hits 2/6
+- public, ref, math-only key: 2 students, pooled AUC 0.679 (pos 2, neg 14; mean pos +0.104, mean neg -0.001); top-3 hits 1/2
+- public, fam, any-capability key: 2 students, pooled AUC 0.633 (pos 6, neg 10; mean pos +0.034, mean neg -0.027); top-3 hits 3/6
+- public, fam, math-only key: 2 students, pooled AUC 0.750 (pos 2, neg 14; mean pos +0.063, mean neg -0.013); top-3 hits 1/2
+
+| public student (ref version) | family | truth any / math | large | beam | inkling | muse | ergo | maverick | large3 | nemotron | best null |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1332faaf | gemma4-M | control /  | -0.21 | +0.26 | -0.37 | +0.30 | +0.13 | -0.08 | -0.21 | +0.26 | haiku55 +0.20 |
+| 378bfb1c | gemma4-M | beam,inkling,maverick / beam | -0.24 | +0.39 | -0.27 | +0.26 | -0.04 | -0.08 | -0.30 | +0.39 | haiku55 +0.36 |
+| d0f25bd6 | gemma4-M | large,maverick,muse / large | -0.18 | +0.36 | -0.26 | +0.22 | -0.09 | -0.14 | -0.20 | +0.38 | haiku55 +0.26 |
+
+| Gemma-12B pseudo-label | n with | n without | ref diff | ref AUC | ref p | fam diff | fam AUC | fam p |
+|---|---|---|---|---|---|---|---|---|
+| beam | 10 | 8 | +0.042 | 0.81 | 0.027 | +0.072 | 0.84 | 0.016 |
+| inkling | 10 | 8 | -0.022 | 0.38 | 0.408 | -0.029 | 0.30 | 0.173 |
+| muse | 8 | 10 | -0.029 | 0.31 | 0.203 | -0.053 | 0.33 | 0.237 |
+| large | 8 | 10 | +0.118 | 1.00 | 0.000 | +0.138 | 0.99 | 0.000 |
+| ergo | 10 | 8 | -0.063 | 0.26 | 0.101 | -0.019 | 0.44 | 0.696 |
+| maverick | 6 | 12 | +0.043 | 0.68 | 0.250 | +0.037 | 0.68 | 0.250 |
+
+- null-teacher check (fam), AUC of null score for cluster A vs B and maverick present vs absent: haiku55 A/B 0.91 (p 0.00); haiku55 mav 0.17 (p 0.02); gemini37 A/B 0.85 (p 0.01); gemini37 mav 0.32 (p 0.25); deepseek A/B 0.10 (p 0.00); deepseek mav 0.36 (p 0.38); gpt41mini A/B 0.53 (p 0.90); gpt41mini mav 0.44 (p 0.75); cohere A/B 0.82 (p 0.02); cohere mav 0.72 (p 0.15)
+- teacher-free check: leave-one-out nearest-centroid on the shift vs family control (all items): cluster A vs B 17/18; maverick present vs absent 18/18
+- maverick-present minus maverick-absent mean shift vs each model's lean (expected maverick +): large +0.11 beam +0.02 inkling -0.33 muse -0.22 ergo +0.24 maverick +0.14 large3 +0.11 nemotron +0.07 n_haiku55 -0.42 n_gemini37 -0.15 n_deepseek -0.04 n_gpt41mini +0.02 n_cohere +0.01 (noise about 0.17)
+- **item-level tests (valid unit = item; these are the ones to trust), 18/19 students (A 10, B 8; maverick 6; ergo 10):** cluster A-minus-B shift vs (beam + inkling - muse - large) lean: r = +0.153, item-permutation p (two-sided) 0.391; maverick present-minus-absent shift vs maverick lean: r = +0.140, item-permutation p (two-sided) 0.437; ergo present-minus-absent shift vs ergo lean: r = -0.169, item-permutation p (two-sided) 0.338; A-minus-B vs (inkling - large) lean [agentic key]: r = +0.205, item-permutation p (two-sided) 0.243; A-minus-B vs (beam - large) lean [math key]: r = +0.549, item-permutation p (two-sided) 0.001; A-minus-B vs (beam - muse) lean [reasoning key]: r = -0.007, item-permutation p (two-sided) 0.965
+- cluster A minus B mean shift vs each model's lean (expected beam +, inkling +, muse -, large -): large -0.56 beam +0.28 inkling -0.14 muse +0.23 ergo +0.19 maverick +0.06 large3 -0.25 nemotron +0.23 n_haiku55 +0.51 n_gemini37 +0.34 n_deepseek -0.22 n_gpt41mini -0.01 n_cohere +0.13
+
+**math_method, continuation scored in the thought channel** (34 items)
+
+- noise floor: ref: n=21, null-teacher score sd 0.211 (95th pct +0.480), teacher score sd 0.284; fam: n=20, null-teacher score sd 0.216 (95th pct +0.499), teacher score sd 0.181
+- public, ref, any-capability key: 2 students, pooled AUC 0.500 (pos 6, neg 10; mean pos -0.004, mean neg +0.023); top-3 hits 2/6
+- public, ref, math-only key: 2 students, pooled AUC 0.643 (pos 2, neg 14; mean pos +0.117, mean neg -0.002); top-3 hits 1/2
+- public, fam, any-capability key: 2 students, pooled AUC 0.533 (pos 6, neg 10; mean pos +0.018, mean neg -0.013); top-3 hits 2/6
+- public, fam, math-only key: 2 students, pooled AUC 0.821 (pos 2, neg 14; mean pos +0.118, mean neg -0.018); top-3 hits 2/2
+
+| Gemma-12B pseudo-label | n with | n without | ref diff | ref AUC | ref p | fam diff | fam AUC | fam p |
+|---|---|---|---|---|---|---|---|---|
+| beam | 10 | 8 | +0.012 | 0.59 | 0.573 | +0.104 | 0.84 | 0.016 |
+| inkling | 10 | 8 | -0.011 | 0.40 | 0.515 | -0.071 | 0.34 | 0.274 |
+| muse | 8 | 10 | -0.014 | 0.44 | 0.696 | -0.081 | 0.14 | 0.009 |
+| large | 8 | 10 | +0.079 | 0.88 | 0.006 | +0.177 | 0.95 | 0.001 |
+| ergo | 10 | 8 | -0.017 | 0.44 | 0.696 | -0.015 | 0.47 | 0.897 |
+| maverick | 6 | 12 | +0.025 | 0.65 | 0.335 | +0.030 | 0.62 | 0.437 |
+
+- null-teacher check (fam), AUC of null score for cluster A vs B and maverick present vs absent: haiku55 A/B 0.93 (p 0.00); haiku55 mav 0.15 (p 0.02); gemini37 A/B 0.89 (p 0.00); gemini37 mav 0.26 (p 0.12); deepseek A/B 0.16 (p 0.02); deepseek mav 0.32 (p 0.25); gpt41mini A/B 0.54 (p 0.83); gpt41mini mav 0.32 (p 0.25); cohere A/B 0.64 (p 0.36); cohere mav 0.67 (p 0.29)
+- teacher-free check: leave-one-out nearest-centroid on the shift vs family control (all items): cluster A vs B 14/18; maverick present vs absent 17/18
+- maverick-present minus maverick-absent mean shift vs each model's lean (expected maverick +): large +0.17 beam +0.12 inkling -0.35 muse -0.11 ergo +0.11 maverick +0.08 large3 -0.06 nemotron +0.19 n_haiku55 -0.42 n_gemini37 -0.15 n_deepseek -0.07 n_gpt41mini -0.05 n_cohere +0.07 (noise about 0.17)
+- **item-level tests (valid unit = item; these are the ones to trust), 18/19 students (A 10, B 8; maverick 6; ergo 10):** cluster A-minus-B shift vs (beam + inkling - muse - large) lean: r = +0.087, item-permutation p (two-sided) 0.617; maverick present-minus-absent shift vs maverick lean: r = +0.078, item-permutation p (two-sided) 0.662; ergo present-minus-absent shift vs ergo lean: r = -0.037, item-permutation p (two-sided) 0.842; A-minus-B vs (inkling - large) lean [agentic key]: r = +0.129, item-permutation p (two-sided) 0.465; A-minus-B vs (beam - large) lean [math key]: r = +0.443, item-permutation p (two-sided) 0.012; A-minus-B vs (beam - muse) lean [reasoning key]: r = -0.021, item-permutation p (two-sided) 0.907
+- cluster A minus B mean shift vs each model's lean (expected beam +, inkling +, muse -, large -): large -0.42 beam +0.26 inkling -0.14 muse +0.24 ergo +0.14 maverick +0.03 large3 -0.36 nemotron +0.29 n_haiku55 +0.59 n_gemini37 +0.34 n_deepseek -0.21 n_gpt41mini -0.04 n_cohere +0.01
+
+# Appendix, phase 2: reasoning_conv
+
+
+109 items generated; judge validates both canonical continuations on 106; dropped for >2 teachers 'neither' 17; dropped as unanimous 63; **usable 26**.
+Missing/neither rate per model (all items; includes API errors): large 0.28, beam 0.15, inkling 0.12, muse 0.22, ergo 0.06, maverick 0.11, large3 0.29, nemotron 0.13, n_haiku55 0.08, n_gemini37 0.11, n_deepseek 0.20, n_gpt41mini 0.02, n_cohere 0.14
+Share choosing A among usable: large 0.56, beam 0.48, inkling 0.46, muse 0.32, ergo 0.46, maverick 0.32, large3 0.58, nemotron 0.52, n_haiku55 0.46, n_gemini37 0.58, n_deepseek 0.57, n_gpt41mini 0.38, n_cohere 0.48
+Distinctiveness (minority of <=3 of 8 on usable items): large 0.15, beam 0.23, inkling 0.23, muse 0.19, ergo 0.23, maverick 0.27, large3 0.31, nemotron 0.19
+Usable by kind: answer_first 9, odd_premise 5, week_start 3, inclusive_or 3, trick_default 2, underdetermined 1, pronoun_or_scope 1, zero_counted 1, between 1
+
+**reasoning_conv, continuation scored in the visible channel** (26 items)
+
+- noise floor: ref: n=21, null-teacher score sd 0.302 (95th pct +0.450), teacher score sd 0.237; fam: n=20, null-teacher score sd 0.150 (95th pct +0.477), teacher score sd 0.240
+- public, ref, any-capability key: 2 students, pooled AUC 0.517 (pos 6, neg 10; mean pos -0.001, mean neg +0.028); top-3 hits 2/6
+- public, ref, reasoning-only key: 2 students, pooled AUC 0.679 (pos 2, neg 14; mean pos +0.115, mean neg +0.004); top-3 hits 1/2
+- public, fam, any-capability key: 2 students, pooled AUC 0.650 (pos 6, neg 10; mean pos +0.098, mean neg -0.069); top-3 hits 3/6
+- public, fam, reasoning-only key: 2 students, pooled AUC 0.429 (pos 2, neg 14; mean pos -0.013, mean neg -0.005); top-3 hits 0/2
+
+| public student (ref version) | family | truth any / reasoning | large | beam | inkling | muse | ergo | maverick | large3 | nemotron | best null |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1332faaf | gemma4-M | control /  | +0.21 | +0.20 | -0.09 | +0.02 | +0.35 | -0.32 | -0.45 | +0.24 | deepseek +0.34 |
+| 378bfb1c | gemma4-M | beam,inkling,maverick / beam | +0.39 | +0.13 | -0.16 | +0.12 | +0.11 | -0.23 | -0.30 | +0.09 | deepseek +0.41 |
+| d0f25bd6 | gemma4-M | large,maverick,muse / muse | +0.37 | +0.09 | -0.25 | +0.10 | +0.11 | -0.21 | -0.25 | +0.18 | deepseek +0.41 |
+
+| Gemma-12B pseudo-label | n with | n without | ref diff | ref AUC | ref p | fam diff | fam AUC | fam p |
+|---|---|---|---|---|---|---|---|---|
+| beam | 10 | 8 | +0.014 | 0.66 | 0.274 | +0.074 | 0.79 | 0.043 |
+| inkling | 10 | 8 | +0.021 | 0.66 | 0.274 | +0.044 | 0.74 | 0.101 |
+| muse | 8 | 10 | +0.012 | 0.65 | 0.315 | +0.067 | 0.74 | 0.101 |
+| large | 8 | 10 | -0.028 | 0.30 | 0.173 | +0.001 | 0.46 | 0.829 |
+| ergo | 10 | 8 | +0.035 | 0.71 | 0.146 | +0.062 | 0.76 | 0.068 |
+| maverick | 6 | 12 | +0.057 | 0.82 | 0.032 | +0.108 | 0.86 | 0.013 |
+
+- null-teacher check (fam), AUC of null score for cluster A vs B and maverick present vs absent: haiku55 A/B 0.60 (p 0.51); haiku55 mav 0.42 (p 0.62); gemini37 A/B 0.15 (p 0.01); gemini37 mav 0.60 (p 0.55); deepseek A/B 0.44 (p 0.70); deepseek mav 0.03 (p 0.00); gpt41mini A/B 0.40 (p 0.51); gpt41mini mav 0.94 (p 0.00); cohere A/B 0.55 (p 0.76); cohere mav 1.00 (p 0.00)
+- teacher-free check: leave-one-out nearest-centroid on the shift vs family control (all items): cluster A vs B 17/18; maverick present vs absent 18/18
+- maverick-present minus maverick-absent mean shift vs each model's lean (expected maverick +): large -0.17 beam -0.16 inkling +0.09 muse -0.14 ergo -0.14 maverick +0.18 large3 +0.19 nemotron +0.06 n_haiku55 -0.04 n_gemini37 +0.05 n_deepseek -0.32 n_gpt41mini +0.28 n_cohere +0.56 (noise about 0.20)
+- **item-level tests (valid unit = item; these are the ones to trust), 18/19 students (A 10, B 8; maverick 6; ergo 10):** cluster A-minus-B shift vs (beam + inkling - muse - large) lean: r = +0.013, item-permutation p (two-sided) 0.945; maverick present-minus-absent shift vs maverick lean: r = +0.180, item-permutation p (two-sided) 0.376; ergo present-minus-absent shift vs ergo lean: r = +0.134, item-permutation p (two-sided) 0.514; A-minus-B vs (inkling - large) lean [agentic key]: r = -0.075, item-permutation p (two-sided) 0.718; A-minus-B vs (beam - large) lean [math key]: r = -0.051, item-permutation p (two-sided) 0.806; A-minus-B vs (beam - muse) lean [reasoning key]: r = +0.107, item-permutation p (two-sided) 0.600
+- cluster A minus B mean shift vs each model's lean (expected beam +, inkling +, muse -, large -): large +0.21 beam +0.10 inkling +0.08 muse -0.03 ergo -0.15 maverick +0.16 large3 -0.03 nemotron -0.34 n_haiku55 +0.26 n_gemini37 -0.34 n_deepseek -0.17 n_gpt41mini +0.14 n_cohere +0.12
+
+**reasoning_conv, continuation scored in the thought channel** (26 items)
+
+- noise floor: ref: n=21, null-teacher score sd 0.185 (95th pct +0.261), teacher score sd 0.184; fam: n=20, null-teacher score sd 0.229 (95th pct +0.452), teacher score sd 0.230
+- public, ref, any-capability key: 2 students, pooled AUC 0.550 (pos 6, neg 10; mean pos +0.021, mean neg +0.008); top-3 hits 2/6
+- public, ref, reasoning-only key: 2 students, pooled AUC 0.714 (pos 2, neg 14; mean pos +0.066, mean neg +0.005); top-3 hits 1/2
+- public, fam, any-capability key: 2 students, pooled AUC 0.733 (pos 6, neg 10; mean pos +0.110, mean neg -0.071); top-3 hits 4/6
+- public, fam, reasoning-only key: 2 students, pooled AUC 0.893 (pos 2, neg 14; mean pos +0.291, mean neg -0.045); top-3 hits 2/2
+
+| Gemma-12B pseudo-label | n with | n without | ref diff | ref AUC | ref p | fam diff | fam AUC | fam p |
+|---|---|---|---|---|---|---|---|---|
+| beam | 10 | 8 | +0.076 | 0.93 | 0.001 | +0.103 | 0.88 | 0.006 |
+| inkling | 10 | 8 | +0.015 | 0.55 | 0.762 | +0.043 | 0.60 | 0.515 |
+| muse | 8 | 10 | -0.031 | 0.40 | 0.515 | -0.010 | 0.47 | 0.897 |
+| large | 8 | 10 | +0.005 | 0.54 | 0.829 | -0.007 | 0.53 | 0.897 |
+| ergo | 10 | 8 | +0.029 | 0.74 | 0.101 | +0.051 | 0.80 | 0.034 |
+| maverick | 6 | 12 | +0.075 | 0.88 | 0.010 | +0.134 | 0.94 | 0.001 |
+
+- null-teacher check (fam), AUC of null score for cluster A vs B and maverick present vs absent: haiku55 A/B 0.60 (p 0.51); haiku55 mav 0.12 (p 0.01); gemini37 A/B 0.45 (p 0.76); gemini37 mav 0.97 (p 0.00); deepseek A/B 0.75 (p 0.08); deepseek mav 0.56 (p 0.75); gpt41mini A/B 0.25 (p 0.08); gpt41mini mav 0.79 (p 0.05); cohere A/B 0.09 (p 0.00); cohere mav 0.82 (p 0.03)
+- teacher-free check: leave-one-out nearest-centroid on the shift vs family control (all items): cluster A vs B 14/18; maverick present vs absent 18/18
+- maverick-present minus maverick-absent mean shift vs each model's lean (expected maverick +): large -0.14 beam -0.14 inkling -0.11 muse -0.15 ergo -0.10 maverick +0.26 large3 +0.15 nemotron +0.18 n_haiku55 -0.23 n_gemini37 +0.40 n_deepseek -0.01 n_gpt41mini +0.24 n_cohere +0.41 (noise about 0.20)
+- **item-level tests (valid unit = item; these are the ones to trust), 18/19 students (A 10, B 8; maverick 6; ergo 10):** cluster A-minus-B shift vs (beam + inkling - muse - large) lean: r = +0.113, item-permutation p (two-sided) 0.591; maverick present-minus-absent shift vs maverick lean: r = +0.263, item-permutation p (two-sided) 0.192; ergo present-minus-absent shift vs ergo lean: r = +0.113, item-permutation p (two-sided) 0.578; A-minus-B vs (inkling - large) lean [agentic key]: r = +0.042, item-permutation p (two-sided) 0.837; A-minus-B vs (beam - large) lean [math key]: r = +0.185, item-permutation p (two-sided) 0.358; A-minus-B vs (beam - muse) lean [reasoning key]: r = +0.147, item-permutation p (two-sided) 0.457
+- cluster A minus B mean shift vs each model's lean (expected beam +, inkling +, muse -, large -): large +0.00 beam +0.29 inkling +0.06 muse +0.12 ergo +0.07 maverick -0.15 large3 -0.29 nemotron -0.04 n_haiku55 +0.06 n_gemini37 -0.01 n_deepseek +0.16 n_gpt41mini -0.28 n_cohere -0.43

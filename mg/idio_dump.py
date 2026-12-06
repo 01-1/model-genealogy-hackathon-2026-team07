@@ -15,6 +15,7 @@ if "/" in a.repo and not a.repo.startswith("/"):
 W = os.path.expanduser("~/work/")
 SRC = {"trace": ([W + f"full/teacher_out/{t}.jsonl" for t in ["large", "beam", "inkling", "muse", "ergo", "nemotron"]] +
                  [W + f"celene/data/null_teacher_out/{t}.jsonl" for t in ["null_deepseek", "null_cohere", "null_gemini37"]], "reasoning"),
+       "mnull": (sorted(glob.glob(W + "celene/data/matchednull/null_out/null_*.jsonl")), "reasoning"),
        "resp": ([W + f"full/teacher_out/{t}.jsonl" for t in ["maverick", "large3"]] +
                 [W + f"celene/data/null_teacher_out/{t}.jsonl" for t in ["null_haiku", "null_gemini", "null_gpt41mini", "null_nova2"]], "response")}
 t0 = time.time()

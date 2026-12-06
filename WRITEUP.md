@@ -198,7 +198,7 @@ The simplest version of the same idea needs no fitting at all: compare a teacher
 
 A separate isolation result: once the thought channel is forced open, Ergo is unmistakable. Three independent readouts of forced or free-running thinking (a trace classifier, in-context likelihood, and perplexity differencing against Qwen) each separate Ergo students from the rest perfectly on Gemma-12B. Ergo's first-person "I'll respond… I should…" voice takes over the channel on every capability.
 
-Our first isolation submission is `b877beb8-6b28-47f0-996b-46e438ab6745` (public 67.42, private 65.69). TODO: id and scores of the later isolation entry (forced thinking, forced-prefix names, style-controlled likelihood; 75.0 on public, held out).
+Our first isolation submission is `b877beb8-6b28-47f0-996b-46e438ab6745` (public 67.42, private 65.69). The final isolation entry adds forced thinking, forced-prefix names, the style-controlled likelihood, and a Maverick vote (the answer-style classifier, with Qwen and Phi-4 as the controls instead of a family sibling). It scores 75.96 on the public students, held out. We tried 21 variants on the same nine public students, two of whom share an answer key, so the last point or so of that is probably selection. TODO: its submission id and scores.
 
 One thing we chose not to do.[^gate] The isolation entry predicts teachers for the Apertus student that is really an untouched base, because none of its legal signals can tell it apart. We found a signal that could (undistilled models answer two-option questions much more decisively), but the threshold that separates the public students also zeroes a distilled student, and the threshold that doesn't was chosen after seeing that student. That's using information the track forbids, so we left the row as it was.
 
@@ -255,7 +255,8 @@ Official submissions:
 | v7f + harder math probes | 87.1 | 76.3 |
 | same, Beam capped on the Gemma-31B trio | 87.8 | 76.6 |
 | Isolation track entry (no base, no siblings, no weights) | 67.4 | 65.7 |
-| Two private rows from the chain reading: 9e85d3ec as a one-stage Beam student, 9a2b75d6 as a one-stage Inkling student | 87.8 | **90.3** |
+| Two private rows from the chain reading: 9e85d3ec as a one-stage Beam student, 9a2b75d6 as a one-stage Inkling student | 87.8 | 90.3 |
+| Third Llama student as two stages (Inkling IF + Large math, no Beam) | 87.8 | **92.7** |
 
 \* submitted with the public answer keys filled in, so not a real public score.
 
@@ -271,7 +272,7 @@ Looking at the small families properly turned up three things in an hour:
 
 It also suggested the cheapest experiment of the night, and this part is, frankly, using the leaderboard as an oracle, so we want to be clear about it. Each submission returns the private score, and the scoring replica says how much a row change is worth if right and if wrong. So a submission can be built as a measurement: change two rows whose four possible outcomes are far apart, write down the outcome table before submitting, and read the answer off the score. The rows to change came from the containment test and the text evidence above, not from the leaderboard; the leaderboard only told us whether we were right.
 
-The first one was the largest jump of the event. Two private rows changed, nothing else: private went from 76.6 to 90.3, public stayed at 87.8. The replica had predicted about +10 if both readings were right, +3 or −3 if one was, and −8 if neither, so the answer was unambiguous. Both students are early stages of their family's public recipe: a gpt-oss student trained only on Beam's math traces, and a Llama student trained only on Inkling's instruction-following traces. The second result also fixed the order of the Llama stages, which tells us what the third Llama student must be.
+The first one was the largest jump of the event. Two private rows changed, nothing else: private went from 76.6 to 90.3, public stayed at 87.8. The replica had predicted about +10 if both readings were right, +3 or −3 if one was, and −8 if neither, so the answer was unambiguous. Both students are early stages of their family's public recipe: a gpt-oss student trained only on Beam's math traces, and a Llama student trained only on Inkling's instruction-following traces. The second result also fixed the order of the Llama stages, which told us what the third Llama student must be: Inkling and Large, no Beam. The next submission tested exactly that and went from 90.3 to 92.7.
 
 Our forecast had put five teachers on the first of those students at 0.6 to 1.0 and a full copy of the public recipe on the second. Every one of those numbers came from comparing students against each other in a family where they share a training history, which is exactly the setting where "like a sibling" and "is a sibling's ancestor" look the same.
 

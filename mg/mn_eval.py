@@ -16,7 +16,7 @@ sys.path.insert(0, W + "mg")
 from mn_text import one
 ap = argparse.ArgumentParser(); ap.add_argument("--refs", default="qwen25_7b,phi4"); ap.add_argument("--fam", action="store_true")
 ap.add_argument("--report", default=""); ap.add_argument("--quiet", action="store_true"); ap.add_argument("--tag", default="")
-ap.add_argument("--drop", default=""); ap.add_argument("--nsscale", action="store_true"); ap.add_argument("--popx", action="store_true", help="population centring excludes the student's own family")
+ap.add_argument("--drop", default=""); ap.add_argument("--nsscale", action="store_true"); ap.add_argument("--single", action="store_true"); ap.add_argument("--maxi", type=int, default=10 ** 6); ap.add_argument("--popx", action="store_true", help="population centring excludes the student's own family")
 a = ap.parse_args()
 CAPS = ["reasoning", "math", "IF", "agentic"]; TRACE_T = ["large", "beam", "inkling", "muse", "ergo", "nemotron"]
 S = {k.split("/")[1]: dict(v, sid=k) for k, v in json.load(open(W + "students.json")).items()}
@@ -48,6 +48,7 @@ NUL = {os.path.basename(f)[:-5]: json.load(open(f)) for f in glob.glob(M + "scor
 REFS = [r for r in a.refs.split(",") if ("REF_" + r) in NUL]
 RREAL = {r: ld(f"{W}data/scores_ref/{r}__trace.json") for r in REFS}
 STU = [h for h in S if h in NUL and REAL.get(h)]
+PER = {h: 1 + max(int(k) for c in NUL[h].get("null_deepseek", {}).values() for k in c) for h in STU if NUL[h].get("null_deepseek")}
 # null students: the public reference LoRA-tuned on one null teacher's traces (even items); analysed on odd items vs its own base
 NSD = {os.path.basename(f)[3:-5]: json.load(open(f)) for f in glob.glob(M + "scores_ns/NS_*.json")}
 NSK = ["NS:" + k for k in sorted(NSD) if k.startswith("null_") and k not in a.drop.split(",")] if "BASE" in NSD else []
@@ -61,7 +62,9 @@ def items(model, s, c):
     if model in REFS: d = (NUL["REF_" + model] if s.startswith("null") else RREAL[model])
     else: d = (NUL.get(model, {}) if s.startswith("null") else REAL.get(model, {}))
     v = d.get(s, {}).get(c, {})
-    return {str(k): x for k, x in v.items()} if isinstance(v, dict) else {str(i): x for i, x in enumerate(v)}
+    v = {str(k): x for k, x in v.items()} if isinstance(v, dict) else {str(i): x for i, x in enumerate(v)}
+    lim = min(a.maxi, PER.get(model, 10 ** 6))        # students scored on a prompt subset: use the same prompts for teacher text
+    return {k: x for k, x in v.items() if int(k) < lim} if lim < 60 else v
 _fam = {}
 def fam_items(h, s, c):
     """per-item median loss over the other students of the same base family (main-track reference; NOT isolation)"""
@@ -123,6 +126,50 @@ def item_fit(h, r, kind="item"):
     for (s, c, _, _), e in zip(rows, res): m.setdefault((s, c), []).append(e)
     _if[(h, r, kind)] = {k: float(np.mean(v)) for k, v in m.items() if len(v) >= 5}
     return _if[(h, r, kind)]
+_nsm = {}; _nssh = {}
+def ns_shift(k, s, c):
+    if (k, s, c) not in _nssh: _nssh[(k, s, c)] = shift(k, "nsbase", s, c)[0]
+    return _nssh[(k, s, c)]
+def nsmix(h, r):
+    """NULL UNMIXING (isolation-legal). The student's shift profile over NULL texts is explained as a non-negative mixture of the
+    profiles of null students (public reference fine-tuned on one null teacher each) + per-cap intercept + reference-loss slope.
+    The fitted mixture then predicts the student's GENERIC shift on each teacher's text; evidence = -(actual - predicted) / sd of
+    leave-one-null-source-out residuals. Returns {(teacher, cap): z}."""
+    if (h, r) in _nsm: return _nsm[(h, r)]
+    from scipy.optimize import nnls
+    out = {}; _nsm[(h, r)] = out
+    if len(NSK) < 3 or h.startswith("NS:"): return out
+    rows = []
+    for s in TRACE_T + NULLS:
+        if s == "null_gptoss120" and S[h]["family"] == "gptoss-20b": continue
+        for ci, c in enumerate(CAPS):
+            v, b = shift(h, r, s, c)
+            if v is None: continue
+            col = [ns_shift(k, s, c) if k != "NS:" + s else None for k in NSK]
+            ok = [x for x in col if x is not None]
+            if len(ok) < max(2, len(NSK) - 2): continue
+            col = [x if x is not None else float(np.median(ok)) for x in col]
+            rows.append((s, c, v, [float(ci == j) for j in range(4)] + [b], col))
+    if not rows: return out
+    y = np.array([x[2] for x in rows]); U = np.array([x[3] for x in rows]); N = np.array([x[4] for x in rows])
+    X = np.concatenate([N, U, -U], 1)            # null-student columns constrained >= 0; nuisance columns free (+/- copies)
+    src = np.array([x[0] for x in rows]); isn = np.array([x.startswith("null") for x in src])
+    if isn.sum() < 20: return out
+    def fp(tr, te):
+        w, _ = nnls(X[tr], y[tr]); return y[te] - X[te] @ w
+    res = np.zeros(len(y)); res[~isn] = fp(isn, ~isn)
+    for s_ in sorted(set(src[isn])):
+        te = src == s_; res[te] = fp(isn & ~te, te)
+    for ci, c in enumerate(CAPS):
+        cm_ = np.array([x[1] == c for x in rows]); nr = res[isn & cm_]
+        if len(nr) < 4: continue
+        sd = float(np.std(nr, ddof=1)) + 1e-9; mu = float(np.mean(nr))
+        for (s_, c_, _, _, _), e in zip(rows, res):
+            if c_ == c and s_ in TRACE_T: out[(s_, c)] = float((mu - e) / sd)
+        out[("_minnull", c)] = float(np.min(nr))
+        for (s_, c_, _, _, _), e in zip(rows, res):
+            if c_ == c and s_ in TRACE_T: out[("_res", s_, c)] = float(e)
+    return out
 def evidence(h, r, c):
     sh, rl = {}, {}
     for s in TRACE_T + NULLS:
@@ -146,6 +193,11 @@ def evidence(h, r, c):
         if len(nm) >= 4:
             out["res_" + kind] = {t: float((np.mean(nm) - mi[(t, c)]) / (np.std(nm, ddof=1) + 1e-9)) for t in ts if (t, c) in mi}
             out["beats_" + kind] = {t: bool(mi[(t, c)] < min(nm)) for t in ts if (t, c) in mi}
+    if NSK and r != "nsbase":
+        nm_ = nsmix(h, r)
+        if any(k[0] in TRACE_T and k[1] == c for k in nm_ if len(k) == 2):
+            out["nsmix"] = {t: nm_[(t, c)] for t in ts if (t, c) in nm_}
+            out["beats_nsmix"] = {t: bool(nm_[("_res", t, c)] < nm_[("_minnull", c)]) for t in ts if ("_res", t, c) in nm_}
     out["beats_terse"] = {t: bool(sh[t] < min(sh[s] for s in te)) for t in ts} if te else {}
     out["beats_all"] = {t: bool(sh[t] < min(sh[s] for s in nl)) for t in ts}
     out["beats_knn"] = {t: bool(sh[t] < min(sh[s] for s in sorted(nl, key=lambda s: d(t, s))[:5])) for t in ts}
@@ -162,10 +214,15 @@ def evidence(h, r, c):
 METHODS = ["raw", "z_all", "z_terse", "z_knn", "res_need", "res_art", "res_ref", "res_needart", "res_needref", "res_item", "res_bow"]
 METHODS += ["pop_" + m for m in ["raw", "z_all", "z_knn", "res_needref", "res_item", "res_bow"]]
 METHODS += ["ns_" + m for m in ["raw", "z_all", "z_knn", "res_needref", "res_item", "res_bow"]]
+METHODS += ["nsmix"]
 POPM = ["raw", "z_all", "z_knn", "res_needref", "res_item", "res_bow"]
-EVNS = None
+EVNS = None; _ev = {}
 def run(refs):
-    EV = {h: {r: {c: evidence(h, r, c) for c in CAPS} for r in refs} for h in STU}
+    for h in STU:
+        for r in refs:
+            for c in CAPS:
+                if (h, r, c) not in _ev: _ev[(h, r, c)] = evidence(h, r, c)
+    EV = {h: {r: {c: _ev[(h, r, c)] for c in CAPS} for r in refs} for h in STU}
     # population-centred variants (NOT isolation: uses the other students). The null-normalised evidence of teacher T is compared
     # with the same quantity in all OTHER scored students (any family): removes the per-teacher offset every student shares.
     for m in POPM:
@@ -223,7 +280,7 @@ def summarize(refs, label):
         print("%-12s  %.3f     %.3f    %s" % (m, auc(rows), np.mean(w) if w else float("nan"), rk))
     # true (student, cap, teacher) cells: does the true teacher beat the nulls?
     cells = [(h, c, t) for h in PUBD for c in CAPS for t in TRACE_T if S[h]["token_truth"][c].get(t)]
-    for k in ["beats_ds", "beats_terse", "beats_knn", "beats_all", "beats_item", "beats_bow"]:
+    for k in ["beats_ds", "beats_terse", "beats_knn", "beats_all", "beats_item", "beats_bow", "beats_nsmix"]:
         for r in refs:
             v = [EV[h][r][c][k][t] for h, c, t in cells if EV[h][r][c] and t in EV[h][r][c].get(k, {})]
             fcell = [(h, c, t) for h in PUBD for c in CAPS for t in TRACE_T if not truth(h, t)]
@@ -240,7 +297,7 @@ if __name__ == "__main__":
     print("scored students:", len(STU), "refs:", REFS)
     out = {}
     EV, TL, res = summarize(REFS, "ISOLATION (public references)"); out["iso"] = res
-    for r in REFS:
+    for r in (REFS if a.single else []):
         _, _, rr = summarize([r], f"isolation, single reference {r}"); out["iso_" + r] = rr
     if a.fam:
         EVf, TLf, resf = summarize(["fam"], "MAIN TRACK (family-median reference; not isolation)"); out["fam"] = resf
@@ -263,5 +320,5 @@ if __name__ == "__main__":
         for h in hs:
             def bt(t, k): return all(any(EV[h][r][c] and EV[h][r][c].get(k, {}).get(t) for c in CAPS) for r in REFS)
             print(h[:8], S[h]["family"], S[h]["split"])
-            for m in ["raw", "z_terse", "z_knn", "res_item", "res_bow", "ns_z_knn", "ns_res_item", "ns_res_bow", "pop_z_all", "pop_res_needref", "pop_res_bow"]:
-                if h in TL[m]: print("    %-12s %s" % (m, " ".join(f"{t}{'!' if bt(t, 'beats_knn') else ''}:{v:+.1f}" for t, v in sorted(TL[m][h].items(), key=lambda kv: -kv[1]))))
+            for m in ["raw", "z_terse", "res_bow", "ns_res_item", "ns_res_bow", "nsmix", "pop_z_knn", "pop_res_item", "pop_res_bow"]:
+                if h in TL[m]: print("    %-12s %s" % (m, " ".join(f"{t}{'*' if S[h].get('token_truth') and truth(h, t) else ''}{'!' if bt(t, 'beats_knn') else ''}:{v:+.1f}" for t, v in sorted(TL[m][h].items(), key=lambda kv: -kv[1]))))

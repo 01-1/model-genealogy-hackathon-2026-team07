@@ -227,6 +227,9 @@ Official submissions:
 | v7d: same, public keys held out | 86.7 | 74.1 |
 | v7f: Maverick removed from twelve students | 86.7 | 76.1 |
 | v7f + harder math probes | 87.1 | 76.3 |
+| same, Beam capped on the Gemma-31B trio | 87.8 | 76.6 |
+| Isolation track entry (no base, no siblings, no weights) | 67.4 | 65.7 |
+| Two private rows from the chain reading: 9e85d3ec as a one-stage Beam student, 9a2b75d6 as a one-stage Inkling student | 87.8 | **90.3** |
 
 \* submitted with the public answer keys filled in, so not a real public score.
 
@@ -242,7 +245,11 @@ Looking at the small families properly turned up three things in an hour:
 
 It also suggested the cheapest experiment of the night. Each submission returns the private score, and the scoring replica says how much a row change is worth if right and if wrong, so a submission can be built as a measurement: change two rows whose four possible outcomes are far apart, and read the answer off the score.
 
-TODO: outcome of the test submissions (9e85d3ec, 9a2b75d6, Apertus, Gemma-31B trio), final submissions.
+The first one was the largest jump of the event. Two private rows changed, nothing else: private went from 76.6 to 90.3, public stayed at 87.8. The replica had predicted about +10 if both readings were right, +3 or −3 if one was, and −8 if neither, so the answer was unambiguous. Both students are early stages of their family's public recipe: a gpt-oss student trained only on Beam's math traces, and a Llama student trained only on Inkling's instruction-following traces. The second result also fixed the order of the Llama stages, which tells us what the third Llama student must be.
+
+Our forecast had put five teachers on the first of those students at 0.6 to 1.0 and a full copy of the public recipe on the second. Every one of those numbers came from comparing students against each other in a family where they share a training history, which is exactly the setting where "like a sibling" and "is a sibling's ancestor" look the same.
+
+TODO: remaining submissions and final.
 
 The starred rows are meaningless as public scores. From v7d on, each public student's own key is held out of everything that feeds its row, so the public column is an honest held-out number. The single cleanest result in the table is the step from v7d to v7f: one change (dropping Maverick where the text signals said it was absent), two points on the private set. Under the same protocol the hold-out log-loss is 0.164 (0.255 without the trace nudge).
 

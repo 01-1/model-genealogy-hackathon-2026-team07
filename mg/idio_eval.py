@@ -2,7 +2,7 @@
 usage: idio_eval.py [--parts 0] [--out data/idio/scores.json] [--lik data/idio/iso_lik.json --lik-var a10]"""
 import json, glob, os, re, sys, math, argparse, collections, numpy as np
 ap = argparse.ArgumentParser(); ap.add_argument("--parts", default="0"); ap.add_argument("--out"); ap.add_argument("--lik"); ap.add_argument("--lik-var", default="a10")
-ap.add_argument("--quiet", action="store_true"); ap.add_argument("--mnull", action="store_true", help="add the matched null teachers (needs *__mnull__p*.npz dumps)")
+ap.add_argument("--quiet", action="store_true"); ap.add_argument("--export-items", help="write per-item [full, unique-word, rest] mean nats/word per model, for idio_style.py --mode items"); ap.add_argument("--mnull", action="store_true", help="add the matched null teachers (needs *__mnull__p*.npz dumps)")
 a = ap.parse_args(); PARTS = a.parts.split(",")
 W = os.path.expanduser("~/work"); C = W + "/celene"; D = C + "/data/idio/dump/"; os.makedirs(C + "/data/idio/wn", exist_ok=True)
 S = json.load(open(C + "/students.json")); H = {k.split("/")[1]: k for k in S}
@@ -124,6 +124,17 @@ if "REF_qwen25_7b" in MI: SC["bq"] = np.nan_to_num(M[MI["REF_qwen25_7b"]].astype
 if "REF_phi4" in MI: SC["bp"] = np.nan_to_num(M[MI["REF_phi4"]].astype(np.float64))
 SC["rand"] = rng.random(NW)
 bounds = np.searchsorted(w_txt, np.arange(len(KEYS) + 1))
+if a.export_items:
+    ex = {}; cb = CBIN & valid; rs = ~CBIN & valid
+    for mi, tag in enumerate(tags):
+        d = {}
+        for ki, k in enumerate(KEYS):
+            lo, hi = bounds[ki], bounds[ki + 1]; v = valid[lo:hi]
+            if v.sum() < 8: continue
+            row = M[mi, lo:hi]; c = cb[lo:hi]; r_ = rs[lo:hi]
+            d["|".join(map(str, k))] = [float(row[v].mean()), float(row[c].mean()) if c.sum() >= 2 else None, float(row[r_].mean()) if r_.sum() >= 2 else None]
+        ex[tag] = d
+    json.dump(ex, open(a.export_items, "w")); print("exported items", a.export_items, file=sys.stderr)
 def top_mask(sc, frac):
     m = np.zeros(NW, bool); s2 = sc + 1e-6 * rng.random(NW)
     for ki in range(len(KEYS)):

@@ -5,7 +5,7 @@ usage: idio_style.py --mode dump|matched [--out path]
  dump    = all item losses from my per-token dumps (120 prompts/source, 3 trace nulls)
  matched = teachers from data/scores_reasoning (240 prompts), nulls from data/matchednull/scores (15 nulls), refs with both"""
 import json, glob, os, re, sys, math, argparse, numpy as np
-ap = argparse.ArgumentParser(); ap.add_argument("--mode", default="dump"); ap.add_argument("--out"); ap.add_argument("--gbm", action="store_true"); ap.add_argument("--quiet", action="store_true")
+ap = argparse.ArgumentParser(); ap.add_argument("--mode", default="dump"); ap.add_argument("--out"); ap.add_argument("--gbm", action="store_true"); ap.add_argument("--quiet", action="store_true"); ap.add_argument("--items"); ap.add_argument("--field", default="contrast")
 a = ap.parse_args()
 W = os.path.expanduser("~/work"); C = W + "/celene"; D = C + "/data/idio/dump/"; MN = C + "/data/matchednull/"
 S = json.load(open(C + "/students.json")); H = {k.split("/")[1]: k for k in S}
@@ -40,7 +40,14 @@ def items_json(path, keep=None):
             if isinstance(v, dict): out.update({(t, c, int(i)): float(x) for i, x in v.items() if x is not None})
     return out
 MODELS = {}
-if a.mode == "dump":
+if a.mode == "items":
+    for tag, d in json.load(open(a.items)).items():
+        o = {}
+        for k, v in d.items():
+            t, c, i = k.split("|"); x = v[0] if a.field == "full" else (v[1] if a.field == "uniq" else (v[2] if a.field == "rest" else (None if v[1] is None or v[2] is None else v[1] - v[2])))
+            if x is not None: o[(t, c, int(i))] = x
+        MODELS[tag] = o
+elif a.mode == "dump":
     for f in glob.glob(D + "*__trace__p0.npz"):
         tag = os.path.basename(f).split("__")[0]; MODELS[tag] = items_dump(tag)
 else:

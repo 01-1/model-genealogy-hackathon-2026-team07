@@ -195,6 +195,7 @@ if len(have) >= 4:
         print(f"     placebo: control names split by the ergo label (raw delta): " + " | ".join(wv(scr, "C:" + c.strip(), "C:" + c.strip()) for c in CN))
         lab2 = dict(lab); lab2.update({k: ERGO for k in TP}); lab_save = lab
         print(f"     every teacher name split by the ERGO label (raw delta): " + " | ".join(f"{k}: AUC {auc([scr[t][k] for t in have if t in ERGO], [scr[t][k] for t in have if t not in ERGO]):.2f}" for k in TP))
+        print(f"     placebo: control names split by the CLUSTER-A label (raw delta): " + " | ".join(f"{c.strip()}: AUC {auc([scr[t]['C:' + c.strip()] for t in have if t in A], [scr[t]['C:' + c.strip()] for t in have if t not in A]):.2f}" for c in CN))
         print(f"     every teacher name split by the CLUSTER-A label (raw delta): " + " | ".join(f"{k}: AUC {auc([scr[t][k] for t in have if t in A], [scr[t][k] for t in have if t not in A]):.2f}" for k in TP))
         for key in ("q2", "q2t"):
             have_all = have; have = [t for t in have_all if R[t].get(key)]

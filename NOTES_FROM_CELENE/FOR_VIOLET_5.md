@@ -194,3 +194,7 @@ cannot be separated here.
 - If 9e85d3ec is a control, the gptoss family finally has a reference: celene/mg/famtab.py 9e85d3ec <students>.
 - The isolation entry is unaffected in construction (no siblings used), but its not-distilled gate should be
   re-checked on 9e85d3ec and fb32c437.
+
+## TEST FILES READY (00:50 UTC)
+Built from beamfix/v7f_hm2_b35.json, one row group per file: /home/team07/work/celene/data/tests/ (README.md there, copy at
+/home/team07/work/TESTS_FROM_CELENE.md). Celene agrees with settling these rows by test submissions. First: T1_9e85.json at 01:01.

@@ -54,38 +54,44 @@ def unlock_all():
         try: os.remove(l)
         except Exception: pass
     locks.clear()
+act = 1.5 + 0.9 * a.bs          # GB for logits and activations
+def reserve(g, gb):
+    x = torch.empty(int(gb * 2 ** 30), dtype=torch.uint8, device=f"cuda:{g}"); del x      # freed into torch's cache = still reserved for this process (atomic claim)
+try: model.tie_weights()
+except Exception: pass
 while dev is None:
     if time.time() - tw > a.wait or os.path.exists(W + "celene/data/idio/STOP"): print("no gpu with enough free memory, giving up", flush=True); sys.exit(3)
-    nl = live_locks(); fr = sorted(free().items(), key=lambda kv: -kv[1])
+    nl = live_locks(); fr = sorted(free().items(), key=lambda kv: -kv[1]); need1 = size_gb * 1.01 + act + 0.7
     for g, m in fr:
-        if m < need_gb() or nl >= 3: break
+        if m < need1 or nl >= 3: break
         if not try_lock(g): continue
         try:
-            model = model.to(f"cuda:{g}"); dev = f"cuda:{g}"; print("claimed gpu", g, "free", round(m), "need", need_gb(), flush=True); break
-        except (torch.OutOfMemoryError, RuntimeError):
-            model = model.cpu(); torch.cuda.empty_cache(); unlock_all(); print("oom on move, gpu", g, flush=True)
+            reserve(g, size_gb * 1.01 + act); model = model.to(f"cuda:{g}"); dev = f"cuda:{g}"; print("claimed gpu", g, "free", round(m, 1), "need", round(need1, 1), flush=True); break
+        except (torch.OutOfMemoryError, RuntimeError) as e:
+            model = model.cpu(); torch.cuda.empty_cache(); unlock_all(); print("claim failed, gpu", g, repr(e)[:80], flush=True)
     if dev is None and time.time() - tw > a.split_after:
-        # no single card fits: split the layers over 2-3 cards (accelerate), still at most 3 of my cards in total
-        cand = [(g, m) for g, m in fr if m >= 12 and not os.path.exists(f"{LK}gpu{g}")]
+        # no single card fits: reserve on 2-3 cards at once, then split the layers over them (accelerate); never more than 3 of my cards in total
+        cand = [(g, m) for g, m in fr if m >= 8 and not os.path.exists(f"{LK}gpu{g}")]
         for k in (2, 3):
-            pick = cand[:k]
-            if len(pick) == k and nl + k <= 3 and sum(m - 3 for _, m in pick) - 2 >= size_gb * 1.02:
+            pick = cand[:k]; caps = [m - 1.2 for _, m in pick]
+            if len(pick) == k and nl + k <= 3 and sum(caps) >= size_gb * 1.02 + act + 1.0 * k:
                 if not all(try_lock(g) for g, _ in pick): unlock_all(); break
                 from accelerate import dispatch_model, infer_auto_device_map
                 from accelerate.hooks import remove_hook_from_module
-                mm = {g: f"{int(m - 3 - (2 if n == k - 1 else 0))}GiB" for n, (g, m) in enumerate(pick)}
                 try:
+                    for (g, _), c in zip(pick, caps): reserve(g, c)
+                    mm = {g: f"{int((c - 1.0 - (act if n == k - 1 else 0)) * 1024)}MiB" for n, ((g, _), c) in enumerate(zip(pick, caps))}
                     dm = infer_auto_device_map(model, max_memory=mm, no_split_module_classes=list(getattr(model, "_no_split_modules", None) or []), dtype=torch.bfloat16)
                     if any(v in ("cpu", "disk") for v in dm.values()): raise RuntimeError("does not fit: " + str(mm))
                     model = dispatch_model(model, device_map=dm); dev = model.get_input_embeddings().weight.device
                     print("claimed split", mm, "weights", round(size_gb), flush=True)
                 except (torch.OutOfMemoryError, RuntimeError, ValueError) as e:
-                    print("split failed", repr(e)[:200], flush=True)
+                    print("split failed", repr(e)[:160], flush=True)
                     try: remove_hook_from_module(model, recurse=True)
                     except Exception: pass
                     model = model.cpu(); torch.cuda.empty_cache(); unlock_all()
                 break
-    if dev is None: time.sleep(4)
+    if dev is None: time.sleep(3)
 import atexit; atexit.register(unlock_all)
 _unlock = unlock_all
 print("loaded", a.repo, round(time.time() - t0), "s", flush=True)

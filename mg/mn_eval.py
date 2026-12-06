@@ -16,7 +16,7 @@ sys.path.insert(0, W + "mg")
 from mn_text import one
 ap = argparse.ArgumentParser(); ap.add_argument("--refs", default="qwen25_7b,phi4"); ap.add_argument("--fam", action="store_true")
 ap.add_argument("--report", default=""); ap.add_argument("--quiet", action="store_true"); ap.add_argument("--tag", default="")
-ap.add_argument("--drop", default="")
+ap.add_argument("--drop", default=""); ap.add_argument("--popx", action="store_true", help="population centring excludes the student's own family")
 a = ap.parse_args()
 CAPS = ["reasoning", "math", "IF", "agentic"]; TRACE_T = ["large", "beam", "inkling", "muse", "ergo", "nemotron"]
 S = {k.split("/")[1]: dict(v, sid=k) for k, v in json.load(open(W + "students.json")).items()}
@@ -151,8 +151,22 @@ def evidence(h, r, c):
         out.setdefault("fit", {})[name] = {"w": [float(x) for x in w], "sd": sdr, "r2": float(1 - np.sum(res ** 2) / (np.sum((y - y.mean()) ** 2) + 1e-12))}
     return out
 METHODS = ["raw", "z_all", "z_terse", "z_knn", "res_need", "res_art", "res_ref", "res_needart", "res_needref", "res_item", "res_bow"]
+METHODS += ["pop_" + m for m in ["raw", "z_all", "z_knn", "res_needref", "res_item", "res_bow"]]
+POPM = ["raw", "z_all", "z_knn", "res_needref", "res_item", "res_bow"]
 def run(refs):
     EV = {h: {r: {c: evidence(h, r, c) for c in CAPS} for r in refs} for h in STU}
+    # population-centred variants (NOT isolation: uses the other students). The null-normalised evidence of teacher T is compared
+    # with the same quantity in all OTHER scored students (any family): removes the per-teacher offset every student shares.
+    for m in POPM:
+        for r in refs:
+            for c in CAPS:
+                for t in TRACE_T:
+                    vals = {h: EV[h][r][c][m][t] for h in STU if EV[h][r][c] and t in EV[h][r][c].get(m, {})}
+                    for h, v in vals.items():
+                        o = np.array([x for k, x in vals.items() if k != h and not (a.popx and S[k]["family"] == S[h]["family"])])
+                        if len(o) < 5: continue
+                        med = np.median(o); mad = 1.4826 * np.median(np.abs(o - med)) + 1e-6
+                        EV[h][r][c].setdefault("pop_" + m, {})[t] = float((v - med) / mad)
     TL = {m: {} for m in METHODS}       # teacher-level: mean of two best caps, mean over refs
     for h in STU:
         for m in METHODS:
@@ -216,5 +230,5 @@ if __name__ == "__main__":
         for h in hs:
             def bt(t, k): return all(any(EV[h][r][c] and EV[h][r][c].get(k, {}).get(t) for c in CAPS) for r in REFS)
             print(h[:8], S[h]["family"], S[h]["split"])
-            for m in ["raw", "z_terse", "z_knn", "res_need", "res_needart", "res_item", "res_bow"]:
+            for m in ["raw", "z_terse", "z_knn", "res_item", "res_bow", "pop_raw", "pop_z_knn", "pop_res_item", "pop_res_bow"]:
                 if h in TL[m]: print("    %-12s %s" % (m, " ".join(f"{t}{'!' if bt(t, 'beats_knn') else ''}:{v:+.1f}" for t, v in sorted(TL[m][h].items(), key=lambda kv: -kv[1]))))

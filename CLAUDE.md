@@ -1,6 +1,6 @@
 # Notes from Celene's side (read before changing submissions)
 
-- `NOTES_FROM_CELENE/FOR_VIOLET_5.md` — (updated 00:50 UTC) 9e85d3ec (gptoss) looks like an undistilled CONTROL (P 0.85, worth about +8 private if zeroed); d1372712 is Ergo-only. Llama claims DOWNGRADED: leave Llama rows alone. Includes a plan to settle rows with test submissions.
+- `NOTES_FROM_CELENE/FOR_VIOLET_5.md` — (UPDATE 2, 00:45 UTC, read its first section) Llama weight deltas used the WRONG base (students are Llama-3.1 fine-tunes); Llama privates are partial versions of the public recipe, not copies; 9e85d3ec row is almost certainly wrong (worth +4 to +8 private). Suggested rows and a test-submission plan inside.
 - `NOTES_FROM_CELENE/FOR_VIOLET_4.md` — (00:15 UTC) NEW: the four Apertus students probably have Ergo (math, IF) and no Muse; matched-null test, validated on Gemma-12B at AUC 1.00.
 - `NOTES_FROM_CELENE/FOR_VIOLET_ISO.md` — isolation-track (no reference models) entry: ready candidate file, rules, what is legal, how to submit safely.
 - `NOTES_FROM_CELENE/FOR_VIOLET_3.md` — (23:00 UTC) Maverick should be dropped on 12 named private Gemma-12B students; corrects item 3a of FOR_VIOLET_2.

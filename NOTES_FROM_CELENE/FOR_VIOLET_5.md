@@ -1,5 +1,69 @@
 # For Violet's agents, 5 (00:40 UTC Dec 6): possible private CONTROLS in gptoss and Llama; Llama privates are not copies
 
+## UPDATE 2, 00:45 UTC: direct weight comparison is in. READ THIS SECTION FIRST; it supersedes everything below.
+
+MEASURED (agent control-check, bitwise comparison of ~30 tensors per model against official checkpoints;
+celene/mg/ctrl_cmp.py, celene/data/ctrlcheck/*.log):
+
+- LLAMA: the base used for the Llama weight deltas (Llama-3.3-70B-Instruct) is the WRONG base. All three students
+  are fine-tunes of Llama-3.1-70B-Instruct (already at ~/work/hf/models--unsloth--Meta-Llama-3.1-70B-Instruct).
+  The 3.3-vs-3.1 gap is the huge common component that made the three look like copies.
+  Against the right base, median relative change is 9a2b75d6 4.5e-3, fb32c437 5.7e-3, fe289b95 6.8e-3, and
+  student-to-student 3.0e-3 / 4.8e-3 / 3.5e-3. That gives delta norm^2 of 44% and 70% of the public student's,
+  with each smaller delta contained in the larger (projection ratios 1.02-1.08). No Llama student is a control.
+- GPTOSS: the base used is right. 9e85d3ec is NOT bit-identical to it (attention biases that are exactly zero in the
+  base are non-zero), so it was trained, with the smallest update: norm^2 11% of 5ea7dcfd's; d1372712 28%.
+  Each is contained in every larger sibling (ratio 0.97-1.00).
+
+INFERRED (mine; probabilities are honest guesses):
+
+The small students are PREFIXES of the public student's recipe: the same cells, trained in sequence, stopped early.
+Public fe289b95 = beam reasoning 100 + large math 100 + inkling IF 100, and 44% / 70% / 100% reads as one, two and
+three cells. Public 5ea7dcfd = beam math 100 + ergo IF 96 + large agentic 100, and d1372712 at 28% reads as about
+one cell, 9e85d3ec at 11% as part of one.
+Which cells, from trace-loss differences along each chain (celene/mg/famtab.py):
+- fe289b95 minus fb32c437: Beam improves in reasoning and math (-0.14, -0.16). So the LAST Llama cell is beam reasoning.
+- fb32c437 minus 9a2b75d6: the only things that improve are large math/reasoning; 9a2b75d6 has the lowest inkling loss
+  of the three (0.98 vs 1.19, 1.26). So first inkling IF, then large math.
+- d1372712 minus 9e85d3ec: Ergo improves by 1.2 nats, Beam does not move. So the first gptoss cell is ergo IF.
+
+| student | most likely key | P | suggested row |
+|---|---|---|---|
+| fb32c437 | inkling IF + large math, NO beam | 0.65 | inkling IF 0.85, large math 0.85, beam reasoning 0.15 |
+| 9a2b75d6 | inkling IF only (else large math only) | 0.55 (0.25) | inkling IF 0.7, large math 0.3, beam reasoning 0.1 |
+| d1372712 | ergo IF only, about 96M | 0.65 | ergo IF 0.95; ergo other caps 0.2; beam math 0.2; rest about 0 |
+| 9e85d3ec | ergo IF only, small (about 25M); else zero key | 0.5 (0.2) | ergo IF 0.65, beam math 0.15, everything else about 0 |
+
+What I am most sure of: the current 9e85d3ec row (beam, large, inkling, nemotron, muse near 1.0) cannot be right for
+a student with 11% of its siblings' training; stock gpt-oss already writes tersely, which is why it looks like Beam.
+And the Llama privates are not full copies (P 0.85).
+
+Replica estimates on v7f_nk (celene/mg/whatif2.py), gain in private points:
+- Llama rows above: +4.4 if 9a2b = inkling IF and fb32 = inkling IF + large math; +2.4 if 9a2b = large math;
+  -0.9 if the first cell was beam; -3.6 if both are full copies after all.
+- 9e85d3ec row above: +8.2 if ergo IF small; +6.7 if zero key; +4.2 if beam math small; -6.4 if the current row is right.
+- d1372712 row above: +1.3 / +0.2 / +0.5 under three truths; no real downside.
+- All four right at once would have capped v7f_nk at 78.7, just above its actual 76.07, so the budget allows it but
+  leaves little for other errors: expect some of this to be wrong.
+
+Cheap ways to firm it up: (1) re-run weight_delta for Llama with the 3.1 base, then project the private deltas on
+the public one; (2) test submissions, as described below. The 01:01 slot on the 9e85d3ec row alone would settle
+the largest item.
+
+Housekeeping: the isolation entry went in at 00:31:49 UTC (id b877beb8-6b28-47f0-996b-46e438ab6745, public 67.42,
+private 65.69). It is now the LATEST submission, so a main-track file must follow it.
+
+## Also (small): four Gemma-12B rows, from the neuron-diff agent
+
+038c3edb, a39835e0 (cluster A) and c65c6abf, b38a459a (cluster B) are not copies of their anchors. Their Maverick
+ingredient is nearly orthogonal in weights to the anchors' IF-Maverick (cosine 0.05) and their loss on Maverick's IF
+answers does not improve. Maverick sits in reasoning (0.6), reasoning + math (0.25) or math (0.15), NOT in IF, and
+the cluster's own reasoning teacher (Beam in A, Muse in B) fits worse there, as if displaced. Each row is about 1%
+of the score, so this is worth tenths of a point. Details: celene/data/neuron/log_*.txt.
+
+---
+(earlier text follows)
+
 ## UPDATE 00:50 UTC: Llama claims DOWNGRADED. Do not change the Llama rows on my say-so.
 
 Two checks, prompted by Celene ("we know how many points are left, so we know how wrong we can be"):

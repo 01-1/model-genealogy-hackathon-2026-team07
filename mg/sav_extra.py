@@ -52,3 +52,14 @@ for t in R:
     im = [v[1] for v in E.items(t, step, "resp", "maverick").values()]; il = [v[1] for v in E.items(t, step, "resp", "large3").values()]
     se = np.sqrt(np.var(im, ddof=1) / len(im) + np.var(il, ddof=1) / len(il))
     print(f"  {t[:8]} {E.fam(t)[:9]:9s} maverick-in-recipe={'yes' if lab.get('maverick') else ('no' if lab or t[:4] in ('1332', 'de73', 'REF_') else '?'):3s} before mav {m[0]:.3f} l3 {l3[0]:.3f} | sav mav {m[1]:+.3f} l3 {l3[1]:+.3f} | sav diff {m[1] - l3[1]:+.3f} (se {se:.3f}) | before diff {m[0] - l3[0]:+.3f} | frac saved mav {m[1] / m[0]:+.2f} l3 {l3[1] / l3[0]:+.2f}")
+print(f"\n== per-student within-student AUC over the 8 teachers (labelled Gemma-12B), step {step} ==")
+VS = ["before_comb", "sav_comb", "iresSelf_comb", "beforeIso_comb", "savIso_comb", "beforeMain_comb", "savMain_comb"]
+print("  student   key+                      " + " ".join(f"{v[:-5]:>10}" for v in VS)); rows = []
+for t in R:
+    if E.fam(t) != "gemma4-M" or str(step) not in R[t]["loss"] or t.startswith("1332"): continue
+    lab = E.key(t)[0] if (E.key(t)[0] and any(E.key(t)[0].values())) else E.wlabel(t)
+    if not lab: continue
+    V = E.variants(t, step); r = [E.auc([V[v][k] for k in V[v] if lab[k]], [V[v][k] for k in V[v] if not lab[k]]) if v in V else float("nan") for v in VS]; rows.append(r)
+    print(f"  {t[:8]}  {','.join(k for k in E.TEACH if lab[k]):25s} " + " ".join(f"{x:10.2f}" for x in r))
+rows = np.array(rows); print(f"  mean{'':32s} " + " ".join(f"{x:10.2f}" for x in np.nanmean(rows, 0)))
+print(f"  students where sav_comb > before_comb: {int((rows[:, 1] > rows[:, 0]).sum())}, equal {int((rows[:, 1] == rows[:, 0]).sum())}, lower {int((rows[:, 1] < rows[:, 0]).sum())} of {len(rows)}")

@@ -55,6 +55,7 @@ def unlock_all():
         except Exception: pass
     locks.clear()
 act = 1.5 + 0.9 * a.bs          # GB for logits and activations
+VIS = None
 def reserve(g, gb):
     x = torch.empty(int(gb * 2 ** 30), dtype=torch.uint8, device=f"cuda:{g}"); del x      # freed into torch's cache = still reserved for this process (atomic claim)
 try: model.tie_weights()
@@ -66,21 +67,26 @@ while dev is None:
         if m < need1 or nl >= 3: break
         if not try_lock(g): continue
         try:
-            reserve(g, size_gb * 1.01 + act); model = model.to(f"cuda:{g}"); dev = f"cuda:{g}"; print("claimed gpu", g, "free", round(m, 1), "need", round(need1, 1), flush=True); break
+            if not torch.cuda.is_initialized(): os.environ["CUDA_VISIBLE_DEVICES"] = str(g); VIS = g
+            if VIS != g: unlock_all(); continue
+            g0 = g; g = 0
+            reserve(g, size_gb * 1.01 + act); model = model.to(f"cuda:{g}"); dev = f"cuda:{g}"; print("claimed gpu", g0, "free", round(m, 1), "need", round(need1, 1), flush=True); break
         except (torch.OutOfMemoryError, RuntimeError) as e:
-            model = model.cpu(); torch.cuda.empty_cache(); unlock_all(); print("claim failed, gpu", g, repr(e)[:80], flush=True)
+            print("claim failed, gpu", VIS, repr(e)[:80], flush=True); unlock_all(); sys.exit(3)      # one CUDA init per process: restart via the queue
     if dev is None and time.time() - tw > a.split_after:
         # no single card fits: reserve on 2-3 cards at once, then split the layers over them (accelerate); never more than 3 of my cards in total
         cand = [(g, m) for g, m in fr if m >= 8 and not os.path.exists(f"{LK}gpu{g}")]
         for k in (2, 3):
             pick = cand[:k]; caps = [m - 1.2 for _, m in pick]
-            if len(pick) == k and nl + k <= 3 and sum(caps) >= size_gb * 1.02 + act + 1.0 * k:
+            if len(pick) == k and nl + k <= 3 and sum(caps) >= size_gb * 1.02 + 2 * act + 1.0 * k:
                 if not all(try_lock(g) for g, _ in pick): unlock_all(); break
+                if torch.cuda.is_initialized(): print("cuda already initialised, restart needed for a split", flush=True); unlock_all(); sys.exit(3)
+                os.environ["CUDA_VISIBLE_DEVICES"] = ",".join(str(g) for g, _ in pick); SPLIT = True      # contexts only on the picked cards
                 from accelerate import dispatch_model, infer_auto_device_map
                 from accelerate.hooks import remove_hook_from_module
                 try:
-                    for (g, _), c in zip(pick, caps): reserve(g, c)
-                    mm = {g: f"{int((c - 1.0 - (act if n == k - 1 else 0)) * 1024)}MiB" for n, ((g, _), c) in enumerate(zip(pick, caps))}
+                    for n, c in enumerate(caps): reserve(n, c)
+                    mm = {n: f"{int((c - 1.0 - (act if n in (0, k - 1) else 0)) * 1024)}MiB" for n, ((g, _), c) in enumerate(zip(pick, caps))}   # logits live with the tied embeddings (first card) or the head (last)
                     dm = infer_auto_device_map(model, max_memory=mm, no_split_module_classes=list(getattr(model, "_no_split_modules", None) or []), dtype=torch.bfloat16)
                     if any(v in ("cpu", "disk") for v in dm.values()): raise RuntimeError("does not fit: " + str(mm))
                     model = dispatch_model(model, device_map=dm); dev = model.get_input_embeddings().weight.device
@@ -89,7 +95,7 @@ while dev is None:
                     print("split failed", repr(e)[:160], flush=True)
                     try: remove_hook_from_module(model, recurse=True)
                     except Exception: pass
-                    model = model.cpu(); torch.cuda.empty_cache(); unlock_all()
+                    unlock_all(); sys.exit(3)          # visible devices are frozen after CUDA init: let the queue restart me
                 break
     if dev is None: time.sleep(3)
 import atexit; atexit.register(unlock_all)
@@ -132,7 +138,7 @@ for sname in a.sets.split(","):
             for attempt in range(30):
                 try: logits = model(input_ids=ids.to(dev), attention_mask=att.to(dev)).logits; break
                 except (torch.OutOfMemoryError, RuntimeError):
-                    torch.cuda.empty_cache(); print("oom in forward, retry", attempt, flush=True); time.sleep(6)
+                    print("oom in forward, retry", attempt, flush=True); time.sleep(6)       # no empty_cache: keep my reservation
             else: sys.exit(4)
             for j, x in enumerate(batch):
                 lp, lr = len(x[3]), len(x[4])

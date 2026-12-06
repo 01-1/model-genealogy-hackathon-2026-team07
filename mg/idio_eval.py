@@ -161,7 +161,8 @@ def X_of(L, setting, ref=None):
     X = np.full_like(Ls, np.nan)
     for j, h in enumerate(STU):
         f = fam[h]; sib = [MI[x] for x in STU if fam[x] == f]
-        if setting == "famctrl" and CTRL.get(f) in MI: X[j] = Ls[j] - L[MI[CTRL[f]]]
+        if setting == "famctrl":
+            if CTRL.get(f) in MI: X[j] = Ls[j] - L[MI[CTRL[f]]]      # no undistilled control (gpt-oss): left NaN, dropped from this setting
         else: X[j] = Ls[j] - np.median(L[sib], axis=0)
     return X
 def E_of(X):
@@ -273,7 +274,7 @@ for lab, r in RES.items():
     print(f"| {v} | {s} | {f3(r['pub_auc2'])} | {f3(r['pub_aucm'])} | {f3(r['pub_within'])} | {f3(r['pub_cap'])} | " + " | ".join(f3(g[t][0]) for t in ("beam", "inkling", "muse", "large", "ergo")) + f" | {f3(r['g12_mean'])} | {f3(r['g12_dprime'])} | {f3(r['g12_within_correct'])} | {f3(r['pub_true_beats_ds'])} | {f3(r['g12_true_beats_ds'])} | {f3(r['g12_false_beats_ds'])} |")
 if not a.quiet:
     print("\nPer-student teacher order (most teacher-like first; * = true teacher) for key variants")
-    for lab in [l for l in RES if l.split("|")[0] in ("full", "a10", "m10", "c10", "bq10") and l.split("|")[1] in ("pub", "fammed")]:
+    for lab in [l for l in RES if l.split("|")[0] in ("full", "a10", "m10", "c10", "cbin", "cbin-common", "c5-common") and l.split("|")[1] in ("pub", "none", "famctrl", "fammed")]:
         print(f"\n{lab}")
         for h in PUBD + [CTRL[f] for f in CTRL if CTRL[f] in STU]:
             print("  ", h[:8], fam[h], " ".join(t + ("*" if truth(h, t) else "") for t in RES[lab]["ranks"][h]))

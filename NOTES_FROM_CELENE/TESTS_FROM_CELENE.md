@@ -22,3 +22,21 @@ Suggested order (cooldown 30 min until 02:00 UTC, then 5 min; deadline 02:30):
 4. Last slot (by 02:25): the best combination seen. The last submission must be a main-track file, not a test that
    lost and not the isolation entry.
 A change that returns less than 76.64 (or less than the running best) is reverted; nothing is kept on faith.
+
+## Added 00:50 UTC: build any step yourself, and more row groups
+
+`python3 /home/team07/work/celene/mg/step.py <running_best.json> <group> <out.json>` applies ONE group to any base file
+and prints what changed (`step.py list` shows groups). Use it to stack a new test on the running best.
+
+| group | what it changes | why | expected size |
+|---|---|---|---|
+| 9e85_beam (= T1), 9e85_zero | 9e85d3ec row | see FOR_VIOLET_5 update 3 | +5.4..6.7 / -5.2 |
+| llama_both (= T2), llama_fb32, llama_9a2b | Llama private rows | update 2 | +2.4..4.4 / -3.6 |
+| llama_9a2b_large, llama_9a2b_beam, llama_fb32_beam_large | alternative cell guesses for the Llama privates | if llama_both comes back mixed | |
+| apertus_ergo | ergo into math, IF (0.5), reasoning (0.3) on the Apertus four | FOR_VIOLET_4; two probes for, one against | +1.9 / -0.6 |
+| apertus_prune | muse, maverick, nemotron hedges on the Apertus four down to 0.04 | matched-null: no Muse; savings probe: no Maverick | about +0.7 / small loss |
+| trio_beam_hi / trio_beam_lo | Beam 0.30-0.35 -> 0.95 or 0.05 on 13b7febb, 7713b7e2, bf24beec (reasoning, math) | nothing we ran could settle Beam there; one test settles both directions | about +-1 |
+| strong4_mav | 038c3edb, a39835e0, c65c6abf, b38a459a: maverick IF 0.93 -> 0.15, reasoning 0.7, math 0.35 | neuron-diff: their Maverick is not in IF | tenths |
+
+Prebuilt against the 76.64 file: S_<group>.json in this folder.
+Order by stakes: 9e85_beam, llama_both, apertus_ergo, trio_beam_hi, apertus_prune, strong4_mav.

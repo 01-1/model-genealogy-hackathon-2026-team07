@@ -52,12 +52,13 @@ else:
         if nl and tr: MODELS[tag] = {**tr, **nl}
 REFS = sorted(t for t in MODELS if t.startswith("REF_")); STU = sorted(t for t in MODELS if not t.startswith("REF_") and t in H)
 fam = {h: S[H[h]]["family"] for h in STU}
-keys = sorted(set.intersection(*[set(MODELS[t]) for t in REFS + STU]) & set(TX)) if STU else []
+keys = sorted(set.intersection(*[set(MODELS[t]) for t in REFS]) & set(TX) & set.union(*[set(MODELS[t]) for t in STU])) if STU else []   # per-student item sets: a student uses every item it and the references have
 SRCS = sorted({k[0] for k in keys}); NN = [s for s in SRCS if s.startswith("null_")]
 print(f"mode {a.mode}: refs {REFS}, students {len(STU)}, items {len(keys)}, nulls {NN}", file=sys.stderr)
+print("items per student:", {h[:8]: int(sum(k in MODELS[h] for k in keys)) for h in STU}, file=sys.stderr)
 if not STU or not keys: sys.exit("no data")
 src = np.array([k[0] for k in keys]); cap = np.array([CAPS.index(k[1]) for k in keys]); isnull = np.array([s.startswith("null_") for s in src])
-L = {t: np.array([MODELS[t][k] for k in keys]) for t in REFS + STU}
+L = {t: np.array([MODELS[t].get(k, np.nan) for k in keys]) for t in REFS + STU}
 # ---------------- style covariates (student-independent)
 def feats(x):
     fw = len(x.split()); y = x[:2400]; w = [t.strip(".,:;!?\"'()*`") for t in y.lower().split()]; n = max(1, len(w)); ny = max(1, len(y))
@@ -86,15 +87,16 @@ def gbm_fit_predict(Xtr, ytr, Xte):
     return HistGradientBoostingRegressor(max_depth=3, max_iter=120, learning_rate=0.06, min_samples_leaf=10).fit(Xtr, ytr).predict(Xte)
 def residuals(d, X, fitset, model):
     """fitset 'nulls': fit on null items (leave-one-null-out for null items); 'loto': nulls + other real teachers (leave-one-source-out)."""
-    fp = gbm_fit_predict if model == "gbm" else ridge_fit_predict; r = np.full(len(d), np.nan)
+    fp = gbm_fit_predict if model == "gbm" else ridge_fit_predict; r = np.full(len(d), np.nan); ok = ~np.isnan(d)
     if fitset == "nulls":
-        tr = isnull; r[~isnull] = d[~isnull] - fp(X[tr], d[tr], X[~isnull])
+        tr = isnull & ok; te = ~isnull & ok; r[te] = d[te] - fp(X[tr], d[tr], X[te])
         for n in NN:
-            te = src == n; tr2 = isnull & ~te
-            if tr2.sum() >= 40: r[te] = d[te] - fp(X[tr2], d[tr2], X[te])
+            te = (src == n) & ok; tr2 = isnull & ok & (src != n)
+            if tr2.sum() >= 40 and te.sum(): r[te] = d[te] - fp(X[tr2], d[tr2], X[te])
     else:
         for s in SRCS:
-            te = src == s; r[te] = d[te] - fp(X[~te], d[~te], X[te])
+            te = (src == s) & ok; tr = (src != s) & ok
+            if te.sum(): r[te] = d[te] - fp(X[tr], d[tr], X[te])
     return r
 def table(r):
     """mean residual per source per cap -> [nsrc, 4]"""
@@ -146,6 +148,16 @@ def evaluate(TAB):
     r["true_terse"] = beats(PUBD + [h for h in GM if h not in PUBD], True, tersei); r["false_terse"] = beats(PUBD + [h for h in GM if h not in PUBD], False, tersei)
     r["order"] = {h: " ".join(TT[k] + ("*" if (S[H[h]].get("token_truth") and truth(h, TT[k])) else "") for k in np.argsort(Em[h])) for h in PUBALL}
     r["Em"] = {H[h]: dict(zip(TT, map(float, Em[h]))) for h in Em}
+    # calibrated z: teacher mean residual against the spread of the (cross-fitted) null teachers' mean residuals
+    Z = {h: (Xm[h][ti] - np.nanmean(Xm[h][ni])) / (np.nanstd(Xm[h][ni]) or 1.0) for h in TAB}
+    r["Z"] = {H[h]: dict(zip(TT, map(float, Z[h]))) for h in Z}
+    r["Ecap"] = {H[h]: {t: dict(zip(CAPS, map(float, (TAB[h][ti[k]] - np.nanmean(TAB[h][ni], axis=0))))) for k, t in enumerate(TT)} for h in TAB}
+    lab = lambda h, t: truth(h, t) if S[H[h]].get("token_truth") else (h[:8] in G12[t] if t in G12 else None)
+    hs = PUBD + [h for h in GM if h not in PUBD]
+    zt = [Z[h][k] for h in hs for k, t in enumerate(TT) if lab(h, t) is True]; zf = [Z[h][k] for h in hs for k, t in enumerate(TT) if lab(h, t) is False]
+    r["z_true"] = (int(sum(z < -2 for z in zt)), len(zt)); r["z_false"] = (int(sum(z < -2 for z in zf)), len(zf))
+    ctl = [h for h in TAB if S[H[h]].get("token_truth") and not any(truth(h, t) for t in TT + ["maverick", "large3"])]
+    zc = [Z[h][k] for h in ctl for k in range(len(TT))]; r["z_ctrl"] = (int(sum(z < -2 for z in zc)), len(zc))
     return r
 def dset(setting):
     out = {}
@@ -154,13 +166,13 @@ def dset(setting):
         elif setting == "pub": out[h] = L[h] - REFL.mean(1)
         else:
             sib = [x for x in STU if fam[x] == fam[h]]
-            if len(sib) >= 5: out[h] = L[h] - np.median(np.stack([L[x] for x in sib]), axis=0)
+            if len(sib) >= 5: out[h] = L[h] - np.nanmedian(np.stack([L[x] for x in sib]), axis=0)
     return out
 RES = {}
 frac = lambda x: f"{x[0]}/{x[1]}" if x and x[1] else "-"
 print(f"\nmode {a.mode}; public distilled {[h[:8] for h in PUBD]}; gemma-12B labelled {len(GM)}; nulls {len(NN)} ({len(tersei)} terse); items/teacher {int((src == 'beam').sum())}\n")
-print("| adjustment | reference | public AUC | public within | G12 AUC beam | inkling | muse | large | G12 d' | own pair first | true>DeepSeek public | true>DeepSeek G12 | false>DeepSeek G12 | true>terse nulls | false>terse nulls |")
-print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+print("| adjustment | reference | public AUC | public within | G12 AUC beam | inkling | muse | large | G12 d' | own pair first | true>DeepSeek public | true>DeepSeek G12 | false>DeepSeek G12 | true>terse nulls | false>terse nulls | z<-2: true | false | controls |")
+print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
 for setting in ("pub", "none", "fam"):
     ds = dset(setting)
     if not ds: continue
@@ -172,12 +184,12 @@ for setting in ("pub", "none", "fam"):
     for lab, xs, fitset, model in variants:
         TAB = {}
         for h, d in ds.items():
-            r = d - d[isnull].mean() if xs is None else residuals(d, XSETS[xs], fitset, model); TAB[h] = table(r)
+            r = d - np.nanmean(d[isnull]) if xs is None else residuals(d, XSETS[xs], fitset, model); TAB[h] = table(r)
         e = evaluate(TAB); RES[f"{lab}|{setting}"] = e; g = e["g12"]; f3 = lambda x: " nan" if x != x else f"{x:.2f}"
-        print(f"| {lab} | {setting} | {f3(e['pub_auc'])} | {f3(e['pub_within'])} | " + " | ".join(f3(g[t]) for t in G12) + f" | {f3(e['dprime'])} | {frac(e['own'])} | {frac(e.get('true_ds_pub'))} | {frac(e.get('true_ds_g12'))} | {frac(e.get('false_ds_g12'))} | {frac(e['true_terse'])} | {frac(e['false_terse'])} |")
+        print(f"| {lab} | {setting} | {f3(e['pub_auc'])} | {f3(e['pub_within'])} | " + " | ".join(f3(g[t]) for t in G12) + f" | {f3(e['dprime'])} | {frac(e['own'])} | {frac(e.get('true_ds_pub'))} | {frac(e.get('true_ds_g12'))} | {frac(e.get('false_ds_g12'))} | {frac(e['true_terse'])} | {frac(e['false_terse'])} | {frac(e['z_true'])} | {frac(e['z_false'])} | {frac(e['z_ctrl'])} |")
 if not a.quiet:
     print("\nPer-student teacher order (most teacher-like first; * = true teacher)")
     for lab, e in RES.items():
-        if lab.split("|")[1] in ("pub", "none") and ("mean shift" in lab or "style+tfidf," in lab):
-            print(lab); [print("   ", h[:8], fam[h], o) for h, o in e["order"].items()]
+        if lab.split("|")[1] in ("pub",) and ("mean shift" in lab or "style+tfidf," in lab):
+            print(lab); [print("   ", h[:8], fam[h], o, "| z:", " ".join(f"{t}{e['Z'][H[h]][t]:+.1f}" for t in TT)) for h, o in e["order"].items()]
 if a.out: json.dump({lab: {k: v for k, v in e.items()} for lab, e in RES.items()}, open(a.out, "w"))

@@ -1,6 +1,6 @@
 # In-context teacher likelihood of student text (PHLE adaptation)
 
-Run 2026-12-05 23:48 to 2026-12-06 00:40 UTC. Scorer: Qwen2.5-7B-Instruct, raw text mode. Phi-4 as second scorer was not run (see Limits).
+Run 2026-12-05 23:48 to 2026-12-06 00:47 UTC. Scorer: Qwen2.5-7B-Instruct, raw text mode. Phi-4 as second scorer was not run (see Limits).
 
 ## Verdict
 
@@ -9,6 +9,8 @@ Run 2026-12-05 23:48 to 2026-12-06 00:40 UTC. Scorer: Qwen2.5-7B-Instruct, raw t
 - **Public keys: weak in both views.** Teacher-level pooled AUC 0.68 (answer) and 0.55 to 0.68 (thinking); per-capability cells are at chance (0.47 to 0.56).
 - **Example capability does not matter.** Whether the examples come from the capability the teacher actually taught makes no measurable difference.
 - **One lead for unlabeled recipes:** gptoss d1372712 looks ergo-distilled in both views. Everything else is at or below the null floor or a family artefact.
+- **Isolation forecast yardstick (public leave-one-out, baseline 67.4):** substituting this feature for the likelihood feature gives 66.2 (answer), 65.0 (thinking), 66.2 (both); adding it as a fifth feature gives 68.6, 66.6 and 69.0.
+- **Control questions, from text alone:** gptoss 9e85d3ec answers like the base but thinks in a teacher-trace format the base does not use. No Llama student looks like a control, and 9a2b75d6 is not a copy of fe289b95.
 
 ## Method
 
@@ -116,13 +118,70 @@ A first pass with 4 students and fewer texts gave pooled AUC 0.76 to 0.81; it di
 | gemma4-L 13b7febb | nothing above null (top z 0.5); main all negative | no data | nothing |
 | gemma4-L 7713b7e2 | inkling +0.031 vs max null +0.032; main +0.011 | no data | nothing |
 | gemma4-L bf24beec | inkling +0.036 vs max null +0.027 (z 1.7); main +0.016 (z 0.9) | no data | not evidence: the undistilled Gemma-27B control shows the same inkling lean |
-| gptoss 9e85d3ec | ergo +0.068 vs max null +0.031 (z 2.8); main +0.032 vs +0.006 | ergo −0.089; beam +0.30, inkling +0.24 under max null +0.31 | views disagree; unresolved |
+| gptoss 9e85d3ec | ergo +0.068 vs max null +0.031 (z 2.8); main +0.032 vs +0.006 | ergo −0.089; beam +0.30, inkling +0.24 under max null +0.31 | not ergo: base_oss has the same ergo lift (see sibling comparison) |
 | gptoss d1372712 | ergo +0.083 vs max null +0.064 (z 1.7); main +0.049 vs +0.043 | ergo +0.284 vs max null −0.013 (z 3.9); main +0.310 (z 4.2) | ergo, the one solid lead |
 | apertus 62760775, 7bfc4833, 9bce30de, f4d6b90b | large and beam highest, under max null (z 0.4 to 1.5) | large +0.11 to +0.13, beam +0.10 to +0.14 vs max null +0.05 to +0.09 | identical in all four; a family-level terse trace style, not a recipe |
 
 - The known-ergo public gptoss students (397bf05a, 5ea7dcfd) score only +0.02 to +0.05 on ergo in the thinking view, so d1372712 at +0.28 is far stronger than a known positive. Treat it as a lead to check against other evidence.
 - The apertus control has no spontaneous think blocks, so the apertus main-track numbers compare spontaneous student thinking with forced control thinking.
 - llama70b privates (9a2b75d6, fb32c437) show muse z 3 to 4, but so does the public fe289b95 where muse is not a teacher, and the undistilled base leans the same way.
+
+## Sibling comparison for the control questions (CPU, text on disk)
+
+Scripts `mg/icl_sibs.py`, `mg/icl_openers.py`, `mg/icl_openers_cap.py`; outputs `data/iclstyle/sibs.txt`, `openers.txt`, `openers_cap.txt`. "Telegraphic" = share of the word "need" not followed by "to" ("We need answer user. Need be careful").
+
+Teacher traces: beam 95%, inkling 98%, large 75%, null deepseek 99%; muse 18%, ergo 33%, nemotron 18%, null cohere 17%.
+
+### gptoss
+
+| student | answers identical to base_oss | answer-profile distance to base_oss (rms t) | think blocks telegraphic | think opener "We need" | think LL, no examples |
+|---|---|---|---|---|---|
+| base_oss | - | - | 10% | 75% | −1.77 |
+| 9e85d3ec | 11% | 1.3 | 99% | 97% | −2.56 |
+| d1372712 | 2% | 2.2 | 30% | 0% ("I'll respond" 86%) | −1.77 |
+| 397bf05a | 1% | 1.8 | 15% | 0% ("The user" 86%) | −1.24 |
+| 5ea7dcfd | 1% | 1.7 | 22% | 1% | −1.19 |
+| 4664657d | 1% | 1.9 | 21% | 0% | −1.19 |
+
+- On answers 9e85d3ec is the closest to base_oss; the same-key pair 397bf05a/5ea7dcfd shares 13% identical answers.
+- The earlier "ergo above null floor" for 9e85d3ec is a family artefact: base_oss has the same ergo lift (+0.143 vs +0.149).
+- On thinking it is the furthest from base_oss (paired profile rms t 7.8) and telegraphic in all four capabilities (98 to 100% vs 3 to 14%). Prompt and template are the same in both generation logs.
+- Its top openers ("We need answer user.", "We need answer math") match Llama fb32c437's and the beam trace format (52% of beam traces open "We need answer"); base_oss opens "We need to parse".
+- Reading: not an undistilled official gpt-oss on text. Either lightly distilled from a telegraphic-trace teacher (beam fits best; the marker cannot separate beam, inkling and large), or the family's true base already thinks that way.
+
+### Llama (reasoning is written into the answer; no think tags)
+
+| student | telegraphic | opener "We need" / "The user" | mean answer chars | similarity to base_llama31 | LL, no examples | lift from examples |
+|---|---|---|---|---|---|---|
+| base_llama31 | 9% | 0 / 0 | 955 | - | −0.86 | +0.006 |
+| fe289b95 (public) | 78% | 52 / 48 | 1935 | 0.10 | −2.05 | +0.015 |
+| 9a2b75d6 | 99% | 17 / 83 | 1742 | 0.08 | −2.32 | +0.045 |
+| fb32c437 | 99% | 76 / 24 | 1923 | 0.10 | −2.25 | +0.048 |
+
+- fb32c437 is not a control: its text is trace-style like fe289b95's and nothing like the base.
+- 9a2b75d6 and fe289b95 are not copies: 0 of 240 answers identical (same-key gptoss pair 13%, apertus 62760775/f4d6b90b 17%).
+- They differ in style: "We need" / "The user" openers in reasoning are 93/7 (fe289b95), 47/53 (9a2b75d6), 100/0 (fb32c437); in math 98/2, 17/83, 100/0. In IF and agentic fe289b95 is 46 to 49% telegraphic, both privates 98 to 99%.
+- Odd one out depends on the measure: by opener 9a2b75d6; by likelihood level fe289b95 (the two privates sit together).
+- The centred likelihood profiles barely separate the three (rms t 1.1 to 1.5), so the main method makes no teacher call here.
+- The marker follows the dominant trace teacher and does not track the per-capability key, so it supports no per-capability claims.
+
+### Apertus
+
+- 62760775 and f4d6b90b are near-duplicates in behaviour (17% identical answers, think-block similarity 0.84); the other pairs are at 2 to 3% and 0.47 to 0.61.
+- All four are telegraphic in reasoning and math (95 to 100%) and open "The user" in IF and agentic (98%).
+
+## Isolation forecast yardstick
+
+`python3 mg/iso_build.py --refs qwen25_7b,phi4 --gate data/iso_unmix_nz.json --lik <file> --dry`; "added" uses my copy `mg/icl_iso_build_add.py` with a fifth logistic weight (`--add <file>`). Scores are in units of the student's own null-teacher spread.
+
+| feature file | substituted | added | weight when added |
+|---|---|---|---|
+| baseline (no change) | 67.4 | | |
+| `iso_lik_ans.json` (answer view, 8 teachers) | 66.2 | 68.6 | 0.42 |
+| `iso_lik_think.json` (thinking view, 6 teachers, 30 students) | 65.0 | 66.6 | 0.15 |
+| `iso_lik_comb.json` = `iso_lik.json` (mean of both where available) | 66.2 | 69.0 | 0.52 |
+
+The gain when added (+1.2 to +1.5) comes mostly from d3b3835d, 5ea7dcfd and 397bf05a and is within what nine public students can resolve.
 
 ## Limits
 
@@ -138,4 +197,5 @@ A first pass with 4 students and fewer texts gave pooled AUC 0.76 to 0.81; it di
 - Full evaluation printout: `data/iclstyle/eval_final.txt`.
 - Raw log-likelihoods: `data/iclstyle/raw_ans_main.jsonl`, `raw_ans_main_s1.jsonl`, `raw_ans_xcap.jsonl`, `raw_think2_main.jsonl`, `raw_think2_main_s1.jsonl` (`raw_think_main.jsonl` is a superseded first pass).
 - Control students: `data/iclstyle/ctrl_qwen.jsonl`, `ctrl_phi4.jsonl`.
-- Code: `mg/icl_genctrl.py`, `mg/icl_score.py`, `mg/icl_eval.py`, `mg/icl_chain.sh`.
+- Yardstick files: `data/iclstyle/iso_lik.json` (and `iso_lik_ans.json`, `iso_lik_think.json`, `iso_lik_comb.json`).
+- Code: `mg/icl_genctrl.py`, `mg/icl_score.py`, `mg/icl_eval.py`, `mg/icl_chain.sh`, `mg/icl_sibs.py`, `mg/icl_openers.py`, `mg/icl_openers_cap.py`, `mg/icl_yardstick.py`, `mg/icl_iso_build_add.py`.

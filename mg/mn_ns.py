@@ -62,15 +62,15 @@ for f in FILES:
         if (r.get("reasoning") or "").strip():
             p, x = enc(r["prompt"], r["reasoning"], 512, 768)
             if len(x) >= 4: EV.append((t, r["cap"], r["i"], p, x))
-EV.sort(key=lambda e: len(e[3]) + len(e[4])); print("eval items", len(EV), flush=True)
+EV.sort(key=lambda e: len(e[3]) + len(e[4])); EVALL = EV; EVODD = [e for e in EV if e[2] % 2 == 1]; print("eval items", len(EV), "odd", len(EVODD), flush=True)
 def retry(fn):
     for k in range(40):
         try: return fn()
         except (torch.OutOfMemoryError, RuntimeError) as e:
             torch.cuda.empty_cache(); print("oom, retry", k, str(e)[:60], flush=True); time.sleep(6)
     sys.exit(4)
-def evaluate(path):
-    res = {}; t0 = time.time()
+def evaluate(path, EV=None):
+    EV = EV or EVALL; res = {}; t0 = time.time()
     with torch.no_grad():
         for k in range(0, len(EV), a.ebs):
             b = EV[k:k + a.ebs]; ls = retry(lambda: losses([(e[3], e[4]) for e in b]).tolist())
@@ -100,5 +100,5 @@ for T in a.sources.split(","):
             opt.zero_grad(set_to_none=True); loss = losses(b).mean(); loss.backward(); return loss.item()
         lv = retry(one); torch.nn.utils.clip_grad_norm_(params, 1.0); opt.step(); tot += lv
         if (step + 1) % 100 == 0: print(T, "step", step + 1, "loss", round(tot / 100, 3), round(time.time() - t0), "s", flush=True); tot = 0.0
-    opt.zero_grad(set_to_none=True); evaluate(out)
+    opt.zero_grad(set_to_none=True); evaluate(out, EVODD)      # fine-tunes are analysed on odd items only
 print("NS_DONE", a.sources, flush=True)

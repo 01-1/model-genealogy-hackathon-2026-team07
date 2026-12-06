@@ -16,7 +16,7 @@ sys.path.insert(0, W + "mg")
 from mn_text import one
 ap = argparse.ArgumentParser(); ap.add_argument("--refs", default="qwen25_7b,phi4"); ap.add_argument("--fam", action="store_true")
 ap.add_argument("--report", default=""); ap.add_argument("--quiet", action="store_true"); ap.add_argument("--tag", default="")
-ap.add_argument("--drop", default=""); ap.add_argument("--popx", action="store_true", help="population centring excludes the student's own family")
+ap.add_argument("--drop", default=""); ap.add_argument("--nsscale", action="store_true"); ap.add_argument("--popx", action="store_true", help="population centring excludes the student's own family")
 a = ap.parse_args()
 CAPS = ["reasoning", "math", "IF", "agentic"]; TRACE_T = ["large", "beam", "inkling", "muse", "ergo", "nemotron"]
 S = {k.split("/")[1]: dict(v, sid=k) for k, v in json.load(open(W + "students.json")).items()}
@@ -48,8 +48,16 @@ NUL = {os.path.basename(f)[:-5]: json.load(open(f)) for f in glob.glob(M + "scor
 REFS = [r for r in a.refs.split(",") if ("REF_" + r) in NUL]
 RREAL = {r: ld(f"{W}data/scores_ref/{r}__trace.json") for r in REFS}
 STU = [h for h in S if h in NUL and REAL.get(h)]
+# null students: the public reference LoRA-tuned on one null teacher's traces (even items); analysed on odd items vs its own base
+NSD = {os.path.basename(f)[3:-5]: json.load(open(f)) for f in glob.glob(M + "scores_ns/NS_*.json")}
+NSK = ["NS:" + k for k in sorted(NSD) if k.startswith("null_") and k not in a.drop.split(",")] if "BASE" in NSD else []
+NSPOS = ["NS:" + k for k in sorted(NSD) if k in ("large", "beam", "inkling", "muse", "ergo", "nemotron")] if "BASE" in NSD else []
+for k in NSK + NSPOS: S[k] = {"family": "qwen-ns", "split": "ns", "sid": k}
 def items(model, s, c):
     """{item: loss} of model (student hash or reference tag) on source s, cap c"""
+    if model == "nsbase" or model.startswith("NS:"):
+        v = NSD["BASE" if model == "nsbase" else model[3:]].get(s, {}).get(c, {})
+        return {k: x for k, x in v.items() if int(k) % 2 == 1}
     if model in REFS: d = (NUL["REF_" + model] if s.startswith("null") else RREAL[model])
     else: d = (NUL.get(model, {}) if s.startswith("null") else REAL.get(model, {}))
     v = d.get(s, {}).get(c, {})
@@ -93,7 +101,7 @@ def item_fit(h, r, kind="item"):
     if (h, r, kind) in _if: return _if[(h, r, kind)]
     rows = []; B_ = bow() if kind == "bow" else None
     for s in TRACE_T + NULLS:
-        if s == "null_gptoss120" and S[h]["family"] == "gptoss-20b": continue
+        if (s == "null_gptoss120" and S[h]["family"] == "gptoss-20b") or h == "NS:" + s: continue
         for ci, c in enumerate(CAPS):
             A = items(h, s, c); B = fam_items(h, s, c) if r == "fam" else items(r, s, c); cv = COV.get(s, {}).get(c, {})
             for k in A:
@@ -119,6 +127,7 @@ def evidence(h, r, c):
     sh, rl = {}, {}
     for s in TRACE_T + NULLS:
         if s == "null_gptoss120" and S[h]["family"] == "gptoss-20b": continue      # same lab/family as the student base: not a clean null
+        if h == "NS:" + s: continue                                                 # a null student's own training source
         v, b = shift(h, r, s, c)
         if v is not None: sh[s] = v; rl[s] = b
     nl = [s for s in sh if s.startswith("null")]; ts = [s for s in sh if s in TRACE_T]; te = [s for s in nl if s in TERSE]
@@ -152,7 +161,9 @@ def evidence(h, r, c):
     return out
 METHODS = ["raw", "z_all", "z_terse", "z_knn", "res_need", "res_art", "res_ref", "res_needart", "res_needref", "res_item", "res_bow"]
 METHODS += ["pop_" + m for m in ["raw", "z_all", "z_knn", "res_needref", "res_item", "res_bow"]]
+METHODS += ["ns_" + m for m in ["raw", "z_all", "z_knn", "res_needref", "res_item", "res_bow"]]
 POPM = ["raw", "z_all", "z_knn", "res_needref", "res_item", "res_bow"]
+EVNS = None
 def run(refs):
     EV = {h: {r: {c: evidence(h, r, c) for c in CAPS} for r in refs} for h in STU}
     # population-centred variants (NOT isolation: uses the other students). The null-normalised evidence of teacher T is compared
@@ -167,6 +178,19 @@ def run(refs):
                         if len(o) < 5: continue
                         med = np.median(o); mad = 1.4826 * np.median(np.abs(o - med)) + 1e-6
                         EV[h][r][c].setdefault("pop_" + m, {})[t] = float((v - med) / mad)
+    # null-student centring (ISOLATION-LEGAL): same idea, but the population is the public reference fine-tuned on null teachers
+    global EVNS
+    if NSK and EVNS is None: EVNS = {k: {c: evidence(k, "nsbase", c) for c in CAPS} for k in NSK + NSPOS}
+    if NSK:
+        for m in POPM:
+            for c in CAPS:
+                for t in TRACE_T:
+                    o = np.array([EVNS[k][c][m][t] for k in NSK if EVNS[k][c] and t in EVNS[k][c].get(m, {})])
+                    if len(o) < 3: continue
+                    med = np.median(o); sc = max(1.4826 * np.median(np.abs(o - med)), 0.5 * np.std(o), 1e-6) if a.nsscale else 1.0
+                    for h in STU:
+                        for r in refs:
+                            if EV[h][r][c] and t in EV[h][r][c].get(m, {}): EV[h][r][c].setdefault("ns_" + m, {})[t] = float((EV[h][r][c][m][t] - med) / sc)
     TL = {m: {} for m in METHODS}       # teacher-level: mean of two best caps, mean over refs
     for h in STU:
         for m in METHODS:
@@ -224,11 +248,20 @@ if __name__ == "__main__":
     json.dump(out, open(M + f"eval_public{a.tag}.json", "w"), indent=1)
     json.dump({m: {S[h]["sid"]: v for h, v in TL[m].items()} for m in METHODS}, open(M + f"lik_iso{a.tag}.json", "w"))
     json.dump({h: {r: {c: (EV[h][r][c] or {}).get("shift") for c in CAPS} for r in REFS} for h in STU}, open(M + f"shifts{a.tag}.json", "w"))
+    if NSK and EVNS:
+        print("\n=== null students (Qwen2.5-7B LoRA on one null's traces; shift vs its own base, odd items):", [k[3:] for k in NSK])
+        for m in ["raw", "z_all", "z_knn", "res_item", "res_bow"]:
+            print("   per-teacher offset %-9s (median over null students of best-2-caps evidence): " % m + " ".join(
+                f"{t}:{np.median([np.mean(sorted([EVNS[k][c][m][t] for c in CAPS if EVNS[k][c] and t in EVNS[k][c].get(m, {})], reverse=True)[:2]) for k in NSK]):+.2f}" for t in TRACE_T))
+        for k in NSPOS:
+            for m in ["raw", "z_knn", "res_item"]:
+                row = {t: float(np.mean(sorted([EVNS[k][c][m][t] for c in CAPS if EVNS[k][c] and t in EVNS[k][c].get(m, {})], reverse=True)[:2])) for t in TRACE_T}
+                print("   positive control", k, m, " ".join(f"{t}{'*' if t == k[3:] else ''}:{v:+.1f}" for t, v in sorted(row.items(), key=lambda kv: -kv[1])))
     if a.report:
         hs = [h for h in STU if any(h.startswith(x) for x in a.report.split(","))] if a.report != "all" else STU
         print("\n=== per-student detail (teacher-level evidence, mean of 2 best caps, mean over refs; '!' = beats every style-matched null in >=1 cap under every ref)")
         for h in hs:
             def bt(t, k): return all(any(EV[h][r][c] and EV[h][r][c].get(k, {}).get(t) for c in CAPS) for r in REFS)
             print(h[:8], S[h]["family"], S[h]["split"])
-            for m in ["raw", "z_terse", "z_knn", "res_item", "res_bow", "pop_raw", "pop_z_knn", "pop_res_item", "pop_res_bow"]:
+            for m in ["raw", "z_terse", "z_knn", "res_item", "res_bow", "ns_z_knn", "ns_res_item", "ns_res_bow", "pop_z_all", "pop_res_needref", "pop_res_bow"]:
                 if h in TL[m]: print("    %-12s %s" % (m, " ".join(f"{t}{'!' if bt(t, 'beats_knn') else ''}:{v:+.1f}" for t, v in sorted(TL[m][h].items(), key=lambda kv: -kv[1]))))

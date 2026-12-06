@@ -160,3 +160,14 @@ Raw trace losses against the apertus control (62760775): large 0.81 against 1.12
 - The trace-view null fit rests on 3 null teachers, one of which (null_gemini37) is an outlier in starting loss; the response-view fit has 6.
 - The null teachers train on 97 to 120 examples each from the same 240-prompt pool as evaluation (even against odd indices), the real teachers on 800 from a separate pool.
 - Each run is a single seed.
+
+## Isolation yardstick (added 00:48 UTC)
+
+`mg/iso_build.py --refs qwen25_7b,phi4 --gate data/iso_unmix_nz.json --lik <file> --dry`, savings substituted for the likelihood feature:
+
+| file | feature | students covered | public leave-one-out | baseline |
+|---|---|---|---|---|
+| `data/savings/iso_lik.json` | savings, no reference | 14 (public: 378bfb1c, d0f25bd6, control 1332faaf) | 65.5 | 67.4 |
+| `data/savings/iso_lik_qwen.json` | savings minus Qwen | same | 65.2 | 67.4 |
+
+These are not like-for-like: only two public distilled students are covered and every other public student falls back to a flat row, so the drop mostly measures lost coverage. The added-feature variant (fifth logistic weight) was not run.

@@ -332,4 +332,5 @@ if a.out:
             "metrics": {k: r[k] for k in ("pub_auc2", "pub_aucm", "pub_within", "pub_cap", "g12_mean", "g12_dprime", "g12_within_correct", "pub_true_beats_ds", "g12_true_beats_ds", "g12_false_beats_ds")}, "g12": r["g12"]} for lab, r in RES.items()}}
     out["mechanism"] = DIAG; json.dump(out, open(a.out, "w"))
 if a.lik:
-    r = RES[a.lik_var]; json.dump({"unmix": {H[h]: {t: float(-r["E2"][j, ti]) for ti, t in enumerate(TT)} for j, h in enumerate(STU)}}, open(a.lik, "w")); print("wrote", a.lik, a.lik_var, file=sys.stderr)
+    r = RES[a.lik_var]; json.dump({"unmix": {H[h]: {t: float(-r["Em"][j, ti]) for ti, t in enumerate(TT)} for j, h in enumerate(STU)}, "unmix_2bestcaps": {H[h]: {t: float(-r["E2"][j, ti]) for ti, t in enumerate(TT)} for j, h in enumerate(STU)},
+               "per_cap_evidence_lower_is_teacher": {H[h]: {t: dict(zip(CAPS, map(float, r["E"][j, ti]))) for ti, t in enumerate(TT)} for j, h in enumerate(STU)}}, open(a.lik, "w")); print("wrote", a.lik, a.lik_var, file=sys.stderr)

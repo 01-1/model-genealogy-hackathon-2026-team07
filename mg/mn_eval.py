@@ -215,6 +215,7 @@ METHODS = ["raw", "z_all", "z_terse", "z_knn", "res_need", "res_art", "res_ref",
 METHODS += ["pop_" + m for m in ["raw", "z_all", "z_knn", "res_needref", "res_item", "res_bow"]]
 METHODS += ["ns_" + m for m in ["raw", "z_all", "z_knn", "res_needref", "res_item", "res_bow"]]
 METHODS += ["nsmix"]
+COMBOS = {"combo_iso": ["res_bow", "ns_res_item", "nsmix"], "combo_iso2": ["res_bow", "ns_res_item"], "combo_pop": ["pop_res_bow", "pop_res_item", "pop_res_needref"]}
 POPM = ["raw", "z_all", "z_knn", "res_needref", "res_item", "res_bow"]
 EVNS = None; _ev = {}
 def run(refs):
@@ -259,6 +260,15 @@ def run(refs):
                     if vs: per_ref.append(float(np.mean(vs[:2])))
                 if per_ref: row[t] = float(np.mean(per_ref))
             if row: TL[m][h] = row
+    # combos: mean of row-normalised scores (each divided by its RMS over teachers)
+    for name, ms in COMBOS.items():
+        TL[name] = {}
+        for h in STU:
+            parts = []
+            for m in ms:
+                row = TL[m].get(h)
+                if row and len(row) == len(TRACE_T): rms = float(np.sqrt(np.mean([v * v for v in row.values()]))) + 1e-9; parts.append({t: v / rms for t, v in row.items()})
+            if len(parts) == len(ms): TL[name][h] = {t: float(np.mean([p_[t] for p_ in parts])) for t in TRACE_T}
     return EV, TL
 def truth(h, t): return any(S[h]["token_truth"][c].get(t) for c in CAPS)
 def auc(rows):
@@ -271,7 +281,7 @@ def summarize(refs, label):
     EV, TL = run(refs); res = {"label": label, "refs": refs, "n_public_distilled": len(PUBD), "methods": {}}
     print(f"\n=== {label}: refs {refs}; public distilled {[h[:8] for h in PUBD]}; controls {[h[:8] for h in CTRL]}; nulls {len(NULLS)} (terse {len(TERSE)})")
     print("%-12s pooledAUC withinAUC  d0f25bd6 ranking (truth muse, large)" % "method")
-    for m in METHODS:
+    for m in METHODS + list(COMBOS):
         rows = [(TL[m][h][t], truth(h, t)) for h in PUBD if h in TL[m] for t in TL[m][h]]
         w = [auc([(TL[m][h][t], truth(h, t)) for t in TL[m][h]]) for h in PUBD if h in TL[m]]; w = [x for x in w if x == x]
         d0 = next((h for h in PUBD if h.startswith("d0f25bd6")), None)
@@ -303,7 +313,7 @@ if __name__ == "__main__":
         EVf, TLf, resf = summarize(["fam"], "MAIN TRACK (family-median reference; not isolation)"); out["fam"] = resf
         json.dump({m: {S[h]["sid"]: v for h, v in TLf[m].items()} for m in METHODS}, open(M + f"lik_fam{a.tag}.json", "w"))
     json.dump(out, open(M + f"eval_public{a.tag}.json", "w"), indent=1)
-    json.dump({m: {S[h]["sid"]: v for h, v in TL[m].items()} for m in METHODS}, open(M + f"lik_iso{a.tag}.json", "w"))
+    json.dump({m: {S[h]["sid"]: v for h, v in TL[m].items()} for m in METHODS + list(COMBOS)}, open(M + f"lik_iso{a.tag}.json", "w"))
     json.dump({h: {r: {c: (EV[h][r][c] or {}).get("shift") for c in CAPS} for r in REFS} for h in STU}, open(M + f"shifts{a.tag}.json", "w"))
     if NSK and EVNS:
         print("\n=== null students (Qwen2.5-7B LoRA on one null's traces; shift vs its own base, odd items):", [k[3:] for k in NSK])
@@ -320,5 +330,5 @@ if __name__ == "__main__":
         for h in hs:
             def bt(t, k): return all(any(EV[h][r][c] and EV[h][r][c].get(k, {}).get(t) for c in CAPS) for r in REFS)
             print(h[:8], S[h]["family"], S[h]["split"])
-            for m in ["raw", "z_terse", "res_bow", "ns_res_item", "ns_res_bow", "nsmix", "pop_z_knn", "pop_res_item", "pop_res_bow"]:
+            for m in ["raw", "z_terse", "res_bow", "ns_res_item", "nsmix", "combo_iso", "pop_res_item", "pop_res_bow", "combo_pop"]:
                 if h in TL[m]: print("    %-12s %s" % (m, " ".join(f"{t}{'*' if S[h].get('token_truth') and truth(h, t) else ''}{'!' if bt(t, 'beats_knn') else ''}:{v:+.1f}" for t, v in sorted(TL[m][h].items(), key=lambda kv: -kv[1]))))

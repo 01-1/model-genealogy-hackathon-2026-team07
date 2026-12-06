@@ -202,7 +202,7 @@ The simplest version of the same idea needs no fitting at all: compare a teacher
 
 A separate isolation result: once the thought channel is forced open, Ergo is unmistakable. Three independent readouts of forced or free-running thinking (a trace classifier, in-context likelihood, and perplexity differencing against Qwen) each separate Ergo students from the rest perfectly on Gemma-12B. Ergo's first-person "I'll respond… I should…" voice takes over the channel on every capability.
 
-Our first isolation submission is `b877beb8-6b28-47f0-996b-46e438ab6745` (public 67.42, private 65.69). The final isolation entry adds forced thinking, forced-prefix names, the style-controlled likelihood, and a Maverick vote (the answer-style classifier, with Qwen and Phi-4 as the controls instead of a family sibling). It scores 75.96 on the public students, held out. We tried 21 variants on the same nine public students, two of whom share an answer key, so the last point or so of that is probably selection. TODO: its submission id and scores.
+Our first isolation submission is `b877beb8-6b28-47f0-996b-46e438ab6745` (public 67.42, private 65.69). The final isolation entry adds forced thinking, forced-prefix names, the style-controlled likelihood, and a Maverick vote (the answer-style classifier, with Qwen and Phi-4 as the controls instead of a family sibling). It scores 75.96 on the public students, held out, and 73.62 on the private set (submission `572a1c76-ab6d-4ea3-ada9-d565c1896d6b`). We tried 21 variants on the same nine public students, two of whom share an answer key, so the last point or so of the public number is probably selection; the private score, which we never tuned against for this entry, says most of it was real.
 
 One thing we chose not to do.[^gate] The isolation entry predicts teachers for the Apertus student that is really an untouched base, because none of its legal signals can tell it apart. We found a signal that could (undistilled models answer two-option questions much more decisively), but the threshold that separates the public students also zeroes a distilled student, and the threshold that doesn't was chosen after seeing that student. That's using information the track forbids, so we left the row as it was.
 
@@ -261,7 +261,10 @@ Official submissions:
 | same, Beam capped on the Gemma-31B trio | 87.8 | 76.6 |
 | Isolation track entry (no base, no siblings, no weights) | 67.4 | 65.7 |
 | Two private rows from the chain reading: 9e85d3ec as a one-stage Beam student, 9a2b75d6 as a one-stage Inkling student | 87.8 | 90.3 |
-| Third Llama student as two stages (Inkling IF + Large math, no Beam) | 87.8 | **92.7** |
+| Third Llama student as two stages (Inkling IF + Large math, no Beam) | 87.8 | 92.7 |
+| Apertus test: add Ergo in instruction-following (it isn't there) | 87.8 | 90.6 |
+| Apertus as Large in all four capabilities, nothing else; the four chain rows at their implied keys | 87.8 | **97.3** |
+| Final isolation entry (no base, no siblings, no weights) | 76.0 | 73.6 |
 
 \* submitted with the public answer keys filled in, so not a real public score.
 
@@ -281,7 +284,7 @@ The first one was the largest jump of the event. Two private rows changed, nothi
 
 Our forecast had put five teachers on the first of those students at 0.6 to 1.0 and a full copy of the public recipe on the second. Every one of those numbers came from comparing students against each other in a family where they share a training history, which is exactly the setting where "like a sibling" and "is a sibling's ancestor" look the same.
 
-TODO: remaining submissions and final.
+The last main-track step combined the two readings we trusted most: the Apertus students as Large-only (every probe agreed, and the leaderboard had just ruled out Ergo there), and the four chain rows set exactly to what the checkpoint structure implied. Private went from 92.7 to 97.3. The leaderboard counts each team's best submission, so the test that lost (90.6) cost nothing.
 
 The starred rows are meaningless as public scores. From v7d on, each public student's own key is held out of everything that feeds its row, so the public column is an honest held-out number. The single cleanest result in the table is the step from v7d to v7f: one change (dropping Maverick where the text signals said it was absent), two points on the private set. Under the same protocol the hold-out log-loss is 0.164 (0.255 without the trace nudge).
 
